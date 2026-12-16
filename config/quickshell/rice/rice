@@ -59,7 +59,30 @@ Type=Fixed
 # погасить все экземпляры шелла и дождаться: qs kill гасит один, а лишние копии рисуют всё дважды и держат dbus-имена
 # (уведомления, трей) — новый шелл их не получит
 pids() { qs list --all 2>/dev/null | awk -v p="$q/$1/shell.qml" '$1 == "Process" { pid = $3 } $1 == "Config" && $3 == p { print pid }'; }
+
+# сторож шелла: hypr время от времени рвёт wayland-соединение шелла ("error in client communication (pid …)" в журнале,
+# например при переподключении монитора), и qs просто выходит — без шелла нет ни бара, ни уведомлений. Держим qs на
+# переднем плане и поднимаем заново. stop() сначала гасит сторожа, так что kill/restart/switch работают как раньше
+watcher() { w=$(cat "$state/watch" 2>/dev/null) && tr '\0' ' ' < "/proc/$w/cmdline" 2>/dev/null | grep -q ' watch ' && echo "$w"; }
+watch() {
+    echo $$ > "$state/watch"
+    fails=0
+    while :; do
+        t=$(date +%s)
+        qs -p "$q/$1" >/dev/null 2>&1
+        hyprctl version >/dev/null 2>&1 || break # сам hypr закрылся: сессия кончилась, поднимать некуда
+        # падает сразу после старта 5 раз подряд — значит сломан конфиг, а не соединение: не крутимся вхолостую
+        if [ "$(date +%s)" -lt $((t + 30)) ]; then fails=$((fails + 1)); else fails=0; fi
+        [ "$fails" -lt 5 ] || break
+        sleep 1
+    done
+    rm -f "$state/watch"
+}
+spawn() { mkdir -p "$state"; setsid -f "$0" watch "$1" >/dev/null 2>&1 </dev/null; }
+
 stop() {
+    w=$(watcher) && kill "$w" 2>/dev/null
+    rm -f "$state/watch"
     pids=$(pids "$1")
     [ -n "$pids" ] || return 0
     kill $pids 2>/dev/null
@@ -75,8 +98,9 @@ stop() {
 case $1 in
     "") echo "$cur" ;;
     list) for f in "$q"/*/rice.json; do basename "$(dirname "$f")"; done ;;
-    start) [ -n "$(pids "$cur")" ] && exit 0; mkdir -p "$state"; term "$cur"; exec qs -p "$q/$cur" -d ;;
-    restart) term "$cur"; stop "$cur"; hyprctl reload >/dev/null; exec qs -p "$q/$cur" -d ;; # reload снимает и залипшую плашку ошибок hypr
+    start) { [ -n "$(pids "$cur")" ] || [ -n "$(watcher)" ]; } && exit 0; mkdir -p "$state"; term "$cur"; spawn "$cur" ;;
+    restart) term "$cur"; stop "$cur"; hyprctl reload >/dev/null; spawn "$cur" ;; # reload снимает и залипшую плашку ошибок hypr
+    watch) [ -f "$q/$2/rice.json" ] || exit 1; watch "$2" ;; # внутреннее: запускает spawn
     kill) stop "$cur" ;;
     switch)
         [ -f "$q/$2/rice.json" ] || { echo "rice: no shell \"$2\"" >&2; exit 1; }
@@ -85,7 +109,7 @@ case $1 in
         stop "$cur"
         hyprctl reload >/dev/null # снять вид прошлого шелла: новый накладывает свой поверх конфига hypr
         term "$2"
-        exec qs -p "$q/$2" -d ;;
+        spawn "$2" ;;
     lock) pgrep -f '^qs .*/lock[.]qml' >/dev/null || exec qs -p "$q/$cur/lock.qml" ;;
     *) sed -n '2,8s/^# //p' "$0"; exit 1 ;;
 esac
