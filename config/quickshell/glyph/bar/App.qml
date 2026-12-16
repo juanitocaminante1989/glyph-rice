@@ -13,8 +13,10 @@ Icon {
     required property var match      // RegExp по class окна
     required property var command    // что запустить, когда окна нет
     required property string glyph
-    // имена процессов (comm) для «quit»: правый клик открывает меню, пусто — меню нет. Окна может не быть (свёрнут в трей), поэтому pkill, а не pid окна
+    // имена процессов (comm) для «quit»: правый клик открывает меню, пусто (и нет quitCommand) — меню нет. Окна может не быть (свёрнут в трей), поэтому pkill, а не pid окна
     property var procs: []
+    // свой мягкий выход вместо kill/pkill (steam -shutdown); задан — procs не нужен, меню есть и с ним одним
+    property var quitCommand: []
     required property var ids        // id записей .desktop: хоть одна установлена — значок виден
 
     // установленная запись (DesktopEntries подгружает их по одной, биндинг дозаполнится сам). Запущенное окно считаем установленным
@@ -48,10 +50,11 @@ Icon {
     Timer { id: menuCloseT; interval: 700; onTriggered: app.menuOpen = false }
     function quit() {
         menuOpen = false;
+        if (quitCommand.length) { Quickshell.execDetached(quitCommand); return; }
         const pid = win?.lastIpcObject?.pid;
         Quickshell.execDetached(["sh", "-c", (pid > 0 ? `kill ${pid}; ` : "") + procs.map(p => `pkill -x '${p}'`).join("; ")]);
     }
-    TapHandler { enabled: app.procs.length > 0; acceptedButtons: Qt.RightButton; onTapped: { app.menuOpen = !app.menuOpen; menuCloseT.restart(); } }
+    TapHandler { enabled: app.procs.length > 0 || app.quitCommand.length > 0; acceptedButtons: Qt.RightButton; onTapped: { app.menuOpen = !app.menuOpen; menuCloseT.restart(); } }
     HoverHandler { id: iconHov }
 
     PopupWindow {
