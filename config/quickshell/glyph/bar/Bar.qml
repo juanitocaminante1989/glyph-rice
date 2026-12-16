@@ -241,23 +241,6 @@ PanelWindow {
     // steam и discord: видны ли окна, клик — показать или запустить (bar/App.qml)
     Component { id: steamC; App { match: /^steam$/; command: ["steam"]; glyph: "\u{F04D3}" } }
     Component { id: discordC; App { match: /^(discord|vesktop|equibop|legcord|armcord)$/i; command: ["discord"]; glyph: "\u{F066F}" } }
-    // лимиты Claude Code: 5 ч · неделя. Серый — давно нет ходов, красный — от ClaudeUsage.warn. Нет данных — значок, без цифр
-    Component {
-        id: claudeC
-        Pile {
-            spacing: 8
-            TapHandler { onTapped: root.claudeClicked() }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            readonly property color ink: ClaudeUsage.hot ? Theme.red : ClaudeUsage.idle || !ClaudeUsage.has ? Theme.grey : Theme.fg
-            Icon { text: "\u{F09D1}"; color: parent.ink; font.pixelSize: 17 }
-            Lb {
-                visible: ClaudeUsage.has
-                text: ClaudeUsage.pct(ClaudeUsage.five) + "·" + ClaudeUsage.pct(ClaudeUsage.week)
-                color: parent.ink
-                px: 10
-            }
-        }
-    }
     // кот RunCat: чем больше cpu, тем быстрее бежит (250 мс на кадр в простое, 50 на полной). cpu опрашивается, пока он в трее;
     // Binding не в делегате — уничтоженный значение не возвращает. Серый как есть, в светлой теме на белом теряется — чёрный, как buds
     Component {
@@ -389,12 +372,13 @@ PanelWindow {
         Pile {
             id: cl
             spacing: root.vert ? 4 : 8
-            Icon { text: "\u{F09D1}"; color: root.claudeStale ? Theme.grey : Theme.fg }
-            Lb { text: root.claude?.five_hour?.pct ?? "–"; color: root.claudeInk(root.claude?.five_hour?.pct); px: 10 }
-            Lb { visible: !root.vert; text: "·"; px: 10 }
-            Lb { text: root.claude?.seven_day?.pct ?? "–"; color: root.claudeInk(root.claude?.seven_day?.pct); px: 10 }
+            readonly property color ink: ClaudeUsage.hot ? Theme.red : ClaudeUsage.idle || !ClaudeUsage.has ? Theme.grey : Theme.fg
+            Icon { text: "\u{F09D1}"; color: cl.ink; font.pixelSize: 17 }
+            Lb { visible: ClaudeUsage.has; text: ClaudeUsage.pct(ClaudeUsage.five); color: cl.ink; px: 10 }
+            Lb { visible: ClaudeUsage.has && !root.vert; text: "·"; px: 10 }
+            Lb { visible: ClaudeUsage.has; text: ClaudeUsage.pct(ClaudeUsage.week); color: cl.ink; px: 10 }
             HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.claudeBarHot = hovered; root.claudeAt = cl.mapToItem(pill, cl.width, cl.height); } Component.onDestruction: root.claudeBarHot = false }
-            TapHandler { onTapped: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/claude-usage-popup"]) }
+            TapHandler { onTapped: root.claudeClicked() }
         }
     }
     Component {
@@ -547,20 +531,6 @@ PanelWindow {
 
     // ---- claude: state.json читается, пока значок в трее. Файл пишется через rename — watch может отвалиться, поэтому ещё
     // и перечитка раз в 15 с, как interval у waybar. Карточка — как у батареи: навёл на значок, ушёл и с него, и с неё — гаснет ----
-    property var claude: null
-    FileView {
-        id: claudeFile
-        path: Theme.state.bar.includes("claude") ? Quickshell.env("HOME") + "/.cache/claude-usage/state.json" : ""
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: { try { root.claude = JSON.parse(text()); } catch (e) {} }
-    }
-    Timer { running: Theme.state.bar.includes("claude"); interval: 15000; repeat: true; onTriggered: claudeFile.reload() }
-    readonly property bool claudeStale: !claude || clock.date.getTime() / 1000 - claude.updated_at > 300
-    function claudeInk(p) { return claudeStale || p === undefined ? Theme.grey : p >= 80 ? Theme.red : Theme.fg; }
-    function claudeLeft(at) { const s = at - clock.date.getTime() / 1000; return s > 0 ? `resets in ${hm(s)}` : "reset"; }
-
     property bool claudeBarHot: false
     property point claudeAt
     readonly property bool claudeHot: claudeBarHot || claudeHov.hovered
@@ -594,53 +564,11 @@ PanelWindow {
                 transform: Translate { x: root.vert ? -16 * (1 - claudePop.t) : 0; y: root.vert ? 0 : -16 * (1 - claudePop.t) }
                 HoverHandler { id: claudeHov }
 
-                Column {
+                ClaudeCard {
                     id: cbody
                     x: 26
                     y: 26
                     width: parent.width - 52
-                    spacing: 14
-
-                    Item {
-                        width: parent.width
-                        height: ctitle.height
-                        Lb { id: ctitle; text: "claude · usage"; color: Theme.fg }
-                        Lb { anchors.right: parent.right; text: root.claudeStale ? "idle" : (root.claude?.session?.model_name ?? "") }
-                    }
-
-                    Repeater {
-                        model: [["5-hour", root.claude?.five_hour, true], ["weekly", root.claude?.seven_day, false]]
-                        Column {
-                            required property var modelData
-                            readonly property var w: modelData[1]
-                            width: cbody.width
-                            spacing: 8
-                            Row {
-                                spacing: 14
-                                Num { text: w?.pct ?? "–"; font.pixelSize: 48; color: root.claudeInk(w?.pct) }
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 6
-                                    Lb { text: `% ${modelData[0]}`; color: Theme.fg }
-                                    Lb {
-                                        text: !w?.resets_at ? "" : modelData[2] ? root.claudeLeft(w.resets_at)
-                                            : "resets " + Qt.locale("en_US").toString(new Date(w.resets_at * 1000), Theme.state.clock24 ? "ddd HH:mm" : "ddd h:mm AP")
-                                    }
-                                }
-                            }
-                            Seg { width: parent.width; height: 6; n: 24; f: Math.min(1, (w?.pct ?? 0) / 100); on: (w?.pct ?? 0) >= 80 ? Theme.red : Theme.fg }
-                        }
-                    }
-
-                    Lb {
-                        topPadding: 6
-                        readonly property var td: root.claude?.today
-                        text: td ? `today · ${(td.tokens / 1e6).toFixed(1)} m tok · $${td.cost_usd.toFixed(2)}` : "today · –"
-                    }
-                    Lb {
-                        readonly property var ss: root.claude?.session
-                        text: ss ? `session · $${ss.cost_usd.toFixed(2)} · ctx ${ss.context_pct}% · +${ss.lines_added}/-${ss.lines_removed}` : "session · –"
-                    }
                 }
             }
         }
