@@ -239,7 +239,7 @@ PanelWindow {
     Component { id: layoutC; Lb { text: Sys.layout; px: 10 } }
     // steam и discord: видны ли окна, клик — показать или запустить (bar/App.qml)
     Component { id: steamC; App { match: /^steam$/; ids: ["steam", "com.valvesoftware.Steam"]; command: ["steam"]; glyph: "\u{F04D3}" } }
-    Component { id: discordC; App { match: /^(discord|vesktop|equibop|legcord|armcord)$/i; ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"]; command: ["discord"]; glyph: "\u{F066F}" } }
+    Component { id: discordC; App { match: /^(discord|vesktop|equibop|legcord|armcord)$/i; ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"]; procs: ["Discord", "discord", "vesktop", "equibop", "legcord", "armcord"]; command: ["discord"]; glyph: "\u{F066F}" } }
     // кот RunCat: чем больше cpu, тем быстрее бежит (250 мс на кадр в простое, 50 на полной). cpu опрашивается, пока он в трее;
     // Binding не в делегате — уничтоженный значение не возвращает. Серый как есть, в светлой теме на белом теряется — чёрный, как buds
     Component {
