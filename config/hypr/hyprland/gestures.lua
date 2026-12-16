@@ -12,10 +12,23 @@ hl.config({
 })
 
 hl.gesture({ fingers = vars.workspaceSwipeFingers, direction = "vertical", action = "workspace" })
-hl.gesture({ fingers = vars.gestureFingers, direction = "up", action = "special", workspace_name = "special" })
+hl.gesture({
+    fingers   = vars.gestureFingers,
+    direction = "up",
+    action    = function()
+        hl.dispatch(hl.dsp.global("shell:overview")) -- Mission Control
+    end,
+})
 hl.gesture({
     fingers   = vars.gestureFingers,
     direction = "down",
+    action    = function()
+        hl.dispatch(hl.dsp.global("shell:overviewClose"))
+    end,
+})
+hl.gesture({
+    fingers   = vars.gestureFingers,
+    direction = "left",
     action    = function()
         hl.dispatch(hl.dsp.workspace.toggle_special("special"))
     end,
