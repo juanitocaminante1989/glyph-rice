@@ -92,6 +92,8 @@ PanelWindow {
     Stage {
         id: stage
         opacity: root.t
+        // выезжает снизу вверх и растворяется обратно вниз: сдвиг вместе с прозрачностью от того же t
+        transform: Translate { y: (1 - root.t) * 140 }
         focus: true
         Keys.onPressed: e => {
                 if (e.key === Qt.Key_Escape) root.close();

@@ -41,7 +41,7 @@ Item {
                 y: ((o?.at?.[1] ?? 0) - th.my) / th.mh * box.height
                 width: (o?.size?.[0] ?? 0) / th.mw * box.width
                 height: (o?.size?.[1] ?? 0) / th.mh * box.height
-                radius: 4
+                radius: 22
                 color: modelData.activated ? Theme.fg : Theme.grey
                 opacity: modelData.activated ? 0.7 : 0.5
                 border { width: 1; color: Theme.grey }
