@@ -80,7 +80,7 @@ PanelWindow {
         opacity: root.t
         focus: true
         Keys.onPressed: e => {
-            if (e.key === Qt.Key_Escape) root.close();
+                if (e.key === Qt.Key_Escape) root.close();
             else if (e.key === Qt.Key_Left) root.step(-1);
             else if (e.key === Qt.Key_Right) root.step(1);
             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.go("");
@@ -105,7 +105,7 @@ PanelWindow {
                     mh: root.mh
                     selected: modelData.id === root.sel
                     current: modelData.id === root.current
-                    onPicked: root.pick(modelData.id)
+                    onPicked: { root.pick(modelData.id); root.close(); } // клик — перейти и выйти, чтобы результат был виден; листать без выхода — ←→
                     onDropped: address => root.send(address, modelData.id)
                 }
             }
