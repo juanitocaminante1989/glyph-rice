@@ -13,6 +13,14 @@ Singleton {
     readonly property real warn: 80   // % — красный
 
     property var data: ({})
+
+    // установлен ли claude: в PATH или в ~/.local/bin (его в PATH у hypr нет). Значок бара прячется, пока нет
+    property bool installed: false
+    Process {
+        running: true
+        command: ["sh", "-c", 'command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ]']
+        onExited: code => root.installed = code === 0
+    }
     readonly property bool has: five >= 0 || week >= 0
     readonly property int five: data.five_hour?.pct ?? -1 // -1 — нет данных
     readonly property int week: data.seven_day?.pct ?? -1

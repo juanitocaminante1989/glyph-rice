@@ -371,6 +371,8 @@ PanelWindow {
         Pile {
             id: cl
             spacing: root.vert ? 4 : 8
+            // нет бинарника claude — значка нет, как у steam и discord
+            readonly property bool installed: ClaudeUsage.installed
             readonly property color ink: ClaudeUsage.hot ? Theme.red : ClaudeUsage.idle || !ClaudeUsage.has ? Theme.grey : Theme.fg
             Icon { text: "\u{F09D1}"; color: cl.ink; font.pixelSize: 17 }
             Lb { visible: ClaudeUsage.has; text: ClaudeUsage.pct(ClaudeUsage.five); color: cl.ink; px: 10 }
