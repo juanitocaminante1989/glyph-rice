@@ -35,6 +35,8 @@ PanelWindow {
         mode: "\u{F04C5}", power: "\u{F0425}", claude: "\u{F09D1}", steam: "\u{F04D3}", discord: "\u{F066F}", privacy: "\u{F0208}"
     })
     // круглые виджеты дома, остальные — квадрат 40. ponytail: ram/gpu/disk/battery — догадка (кольца); решит Home — поправить
+    // виджеты дома на выбор: health — износ батареи, без батареи (Battery.dir пуст) он бессмыслен
+    readonly property var widgetKinds: Object.keys(Theme.kinds).filter(k => k !== "health" || Battery.dir !== "")
     readonly property var rounds: ["weather", "cpu", "ram", "gpu", "disk", "battery", "health", "buds", "cava"]
 
     // ---- открытие: сам себе анимация (у слоёв glyph в hypr no_anim). Раздел помнится между открытиями ----
@@ -253,7 +255,7 @@ PanelWindow {
 
             function tap(i) {
                 grid.forceActiveFocus();
-                cur = cur === i ? root.cycle("widgets", i, Object.keys(Theme.kinds)) : i;
+                cur = cur === i ? root.cycle("widgets", i, root.widgetKinds) : i;
             }
             // бросили в точку p сетки: на виджет — его место, в пустую ячейку — за последним до неё; мимо сетки — ничего
             function land(i, p) {
@@ -275,7 +277,7 @@ PanelWindow {
                     height: 536
                     activeFocusOnTab: true
                     Keys.onPressed: e => {
-                        const c = root.nav(e, "widgets", home.cur, Object.keys(Theme.kinds));
+                        const c = root.nav(e, "widgets", home.cur, root.widgetKinds);
                         if (c < 0) return;
                         home.cur = c;
                         e.accepted = true;
@@ -379,7 +381,7 @@ PanelWindow {
 
             Tray {
                 id: homeTray
-                ids: Object.keys(Theme.kinds)
+                ids: root.widgetKinds
                 icons: root.icons
                 used: root.list("widgets")
                 dim: home.off.map(c => c.id)

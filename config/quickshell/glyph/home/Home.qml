@@ -112,6 +112,7 @@ PanelWindow {
                 for (const id of Theme.scr(root.screen?.name, "widgets") ?? []) {
                     const w = Theme.kinds[id];
                     if (!w) continue;
+                    if (id === "health" && Battery.dir === "") continue; // без батареи нечего показывать
                     if (c + w > 3) { r++; c = 0; }
                     if (r > 2) break;
                     out.push({ id, x: c * 240, y: 150 + r * 240 });
