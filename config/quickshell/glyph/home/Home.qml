@@ -30,6 +30,7 @@ PanelWindow {
     // ponytail: cava — если стоит в списке, даже не влезшей в 3 × 3
     readonly property var homes: Quickshell.screens.filter(s => Theme.scr(s.name, "home") && idle(s))
     Binding { target: SysStats; property: "detailed"; value: root.homes.length > 0 || Sys.deckOpen }
+    Binding { target: Battery; property: "active"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("health")) }
     Binding { target: Cava; property: "active"; value: root.homes.some(s => Theme.scr(s.name, "widgets").includes("cava")) }
 
     SystemClock { id: clock; precision: SystemClock.Minutes }
@@ -123,7 +124,7 @@ PanelWindow {
                 x: stage.width - 780 + modelData.x
                 y: modelData.y
                 sourceComponent: ({ weather: weatherW, calendar: calendarW, cpu: cpuW, ram: ramW, gpu: gpuW, disk: diskW,
-                                    battery: batteryW, buds: budsW, player: playerW, system: systemW, cat: catW, cava: cavaW })[modelData.id] ?? null
+                                    battery: batteryW, health: healthW, buds: budsW, player: playerW, system: systemW, cat: catW, cava: cavaW })[modelData.id] ?? null
             }
         }
 
@@ -198,6 +199,35 @@ PanelWindow {
                 value: Math.round(bat.percentage * 100)
                 label: bat.state === UPowerDeviceState.Charging ? "charging" : "battery"
                 on: bat.state !== UPowerDeviceState.Charging && bat.percentage < 0.15 ? Theme.red : Theme.fg
+            }
+        }
+
+        // battery health: the ring is capacity left against the design one, red below 80 %; cycles, cell temperature
+        // (red from 45°) and watts in or out underneath
+        Component {
+            id: healthW
+            W {
+                id: hw
+                round: true
+                readonly property bool worn: Battery.ok && Battery.health < 0.8
+                readonly property bool hot: Battery.temp >= 45
+                Ring { anchors { fill: parent; margins: 12 } f: Battery.health; on: hw.worn ? Theme.red : Theme.fg }
+                Column {
+                    anchors.centerIn: parent
+                    Num { anchors.horizontalCenter: parent.horizontalCenter; text: Battery.ok ? Math.round(Battery.health * 100) : "--"; font.pixelSize: 64 }
+                    Lb { anchors.horizontalCenter: parent.horizontalCenter; topPadding: 6; text: "health %" }
+                    Lb {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        topPadding: 10
+                        text: [Battery.cycles >= 0 ? Battery.cycles + " cyc" : "", isNaN(Battery.temp) ? "" : Math.round(Battery.temp) + "°"].filter(x => x).join(" · ")
+                        color: hw.hot ? Theme.red : Theme.grey
+                    }
+                    Lb {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        topPadding: 2
+                        text: Battery.watts > 0 ? `+${Battery.watts.toFixed(1)} W` : Battery.watts < 0 ? `${Battery.watts.toFixed(1)} W` : Battery.status.toLowerCase() || "battery"
+                    }
+                }
             }
         }
 

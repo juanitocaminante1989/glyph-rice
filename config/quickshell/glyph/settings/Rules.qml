@@ -276,6 +276,8 @@ Singleton {
             + "general {\n    lock_cmd = ~/.config/quickshell/rice/rice lock\n    inhibit_sleep = 3\n"
             + `    before_sleep_cmd = loginctl lock-session\n    after_sleep_cmd = ${dpms("on")}\n}\n`
             + at(s.lockAfter, "loginctl lock-session") + at(s.dpmsAfter, dpms("off"), dpms("on"))
+            // keyboard backlight off after a minute idle, back on input; without a kbd_backlight LED brightnessctl just fails
+            + "\nlistener {\n    timeout = 60\n    on-timeout = brightnessctl -q -s -d '*::kbd_backlight' set 0\n    on-resume = brightnessctl -q -r -d '*::kbd_backlight'\n}\n"
             + at(s.sleepAfter, hibernateOn ? "systemctl suspend-then-hibernate" : "systemctl suspend");
         Quickshell.execDetached(["sh", "-c", 'f="$1/hypridle.conf"; printf %s "$2" | cmp -s - "$f" && pgrep -x hypridle >/dev/null && exit; '
                                        + 'printf %s "$2" > "$f"; pkill -x hypridle; exec hypridle -c "$f"', "sh", dir, conf]);

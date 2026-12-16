@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Networking
 import Quickshell.Services.UPower
 import Quickshell.Wayland
@@ -184,9 +185,9 @@ PanelWindow {
                     Loader {
                         id: part
                         required property string modelData
-                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude"].includes(modelData)
+                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy"].includes(modelData)
                         sourceComponent: root.parts[modelData] ?? null
-                        visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery)
+                        visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched)
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
                         HoverHandler { enabled: part.quick; cursorShape: Qt.PointingHandCursor }
                     }
@@ -194,7 +195,48 @@ PanelWindow {
             }
         }
     }
-    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC })
+    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC })
+    // privacy: a red pill while something listens, films or captures the screen (services/Privacy; glyph's own recording
+    // too). Icons only; hovered on a top bar it opens up to say which apps
+    readonly property var watchers: [["\u{F036C}", Privacy.mic], ["\u{F0100}", Privacy.camera],
+                                     ["\u{F1483}", Privacy.screen], ["\u{F044B}", Sys.rec ? ["recording"] : []]].filter(w => w[1].length)
+    readonly property bool watched: watchers.length > 0
+    Component {
+        id: privacyC
+        Rectangle {
+            id: pv
+            readonly property bool open: hov.hovered && !root.vert
+            readonly property string who: [...new Set([].concat(...Array.from(root.watchers, w => Array.from(w[1]))))].join(" · ")
+            width: root.vert ? 26 : icons.width + 16 + (open ? apps.implicitWidth + 8 : 0)
+            height: root.vert ? icons.height + 16 : 26
+            radius: 13
+            color: Theme.red
+            clip: true
+            Behavior on width { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+            Pile {
+                id: icons
+                x: root.vert ? (parent.width - width) / 2 : 8
+                y: root.vert ? 8 : (parent.height - height) / 2
+                spacing: 4
+                Repeater {
+                    model: root.watchers
+                    Icon { required property var modelData; text: modelData[0]; color: "white"; font.pixelSize: 15 }
+                }
+            }
+            Lb {
+                id: apps
+                x: icons.x + icons.width + 8
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !root.vert
+                opacity: pv.open ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.t } }
+                text: pv.who
+                color: "white"
+                px: 10
+            }
+            HoverHandler { id: hov }
+        }
+    }
     Component { id: layoutC; Lb { text: Sys.layout; px: 10 } }
     // steam и discord: видны ли окна, клик — показать или запустить (bar/App.qml)
     Component { id: steamC; App { match: /^steam$/; command: ["steam"]; glyph: "\u{F04D3}" } }
@@ -340,6 +382,21 @@ PanelWindow {
             TapHandler { onTapped: Rules.setMode((Rules.mode + 1) % Rules.modeCount) }
         }
     }
+    // claude code: лимиты 5 ч и 7 д из ~/.cache/claude-usage/state.json (пишет claude-usage-statusline на каждом ходу,
+    // сегодня — таймер claude-usage-today). Серое — нет хода дольше 5 мин, красное — от 80 %. Наведение — карточка, клик — поповер GTK
+    Component {
+        id: claudeC
+        Pile {
+            id: cl
+            spacing: root.vert ? 4 : 8
+            Icon { text: "\u{F09D1}"; color: root.claudeStale ? Theme.grey : Theme.fg }
+            Lb { text: root.claude?.five_hour?.pct ?? "–"; color: root.claudeInk(root.claude?.five_hour?.pct); px: 10 }
+            Lb { visible: !root.vert; text: "·"; px: 10 }
+            Lb { text: root.claude?.seven_day?.pct ?? "–"; color: root.claudeInk(root.claude?.seven_day?.pct); px: 10 }
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.claudeBarHot = hovered; root.claudeAt = cl.mapToItem(pill, cl.width, cl.height); } Component.onDestruction: root.claudeBarHot = false }
+            TapHandler { onTapped: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/claude-usage-popup"]) }
+        }
+    }
     Component {
         id: powerC
         Icon {
@@ -482,6 +539,107 @@ PanelWindow {
                         width: parent.width
                         elide: Text.ElideRight
                         text: `${Rules.modes[i].what} · ${i === 0 ? Rules.rates[0] : Rules.refreshHz} hz`
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- claude: state.json читается, пока значок в трее. Файл пишется через rename — watch может отвалиться, поэтому ещё
+    // и перечитка раз в 15 с, как interval у waybar. Карточка — как у батареи: навёл на значок, ушёл и с него, и с неё — гаснет ----
+    property var claude: null
+    FileView {
+        id: claudeFile
+        path: Theme.state.bar.includes("claude") ? Quickshell.env("HOME") + "/.cache/claude-usage/state.json" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.claude = JSON.parse(text()); } catch (e) {} }
+    }
+    Timer { running: Theme.state.bar.includes("claude"); interval: 15000; repeat: true; onTriggered: claudeFile.reload() }
+    readonly property bool claudeStale: !claude || clock.date.getTime() / 1000 - claude.updated_at > 300
+    function claudeInk(p) { return claudeStale || p === undefined ? Theme.grey : p >= 80 ? Theme.red : Theme.fg; }
+    function claudeLeft(at) { const s = at - clock.date.getTime() / 1000; return s > 0 ? `resets in ${hm(s)}` : "reset"; }
+
+    property bool claudeBarHot: false
+    property point claudeAt
+    readonly property bool claudeHot: claudeBarHot || claudeHov.hovered
+    property bool claudeOpen: false
+    onClaudeHotChanged: claudeHot ? claudeOpenT.restart() : claudeCloseT.restart()
+    Timer { id: claudeOpenT; interval: 180; onTriggered: if (root.claudeHot) root.claudeOpen = true }
+    Timer { id: claudeCloseT; interval: 300; onTriggered: if (!root.claudeHot) root.claudeOpen = false }
+
+    PopupWindow {
+        id: claudePop
+        property real t: root.claudeOpen ? 1 : 0
+        Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        visible: t > 0
+        anchor.item: pill
+        anchor.rect: root.vert ? Qt.rect(pill.width + 14, root.claudeAt.y, 1, 1) : Qt.rect(root.claudeAt.x, pill.height + 14, 1, 1)
+        anchor.edges: Edges.Top | Edges.Left
+        anchor.gravity: root.vert ? Edges.Top | Edges.Right : Edges.Bottom | Edges.Left
+        implicitWidth: Math.ceil(400 * Theme.s)
+        implicitHeight: Math.ceil(ccard.height * Theme.s)
+        color: "transparent"
+
+        Stage {
+            Rectangle {
+                id: ccard
+                width: 400
+                height: cbody.height + 52
+                radius: Theme.corner(36)
+                color: Theme.surf("bar", false)
+                border { width: 1; color: Theme.rim("bar") }
+                opacity: claudePop.t
+                transform: Translate { x: root.vert ? -16 * (1 - claudePop.t) : 0; y: root.vert ? 0 : -16 * (1 - claudePop.t) }
+                HoverHandler { id: claudeHov }
+
+                Column {
+                    id: cbody
+                    x: 26
+                    y: 26
+                    width: parent.width - 52
+                    spacing: 14
+
+                    Item {
+                        width: parent.width
+                        height: ctitle.height
+                        Lb { id: ctitle; text: "claude · usage"; color: Theme.fg }
+                        Lb { anchors.right: parent.right; text: root.claudeStale ? "idle" : (root.claude?.session?.model_name ?? "") }
+                    }
+
+                    Repeater {
+                        model: [["5-hour", root.claude?.five_hour, true], ["weekly", root.claude?.seven_day, false]]
+                        Column {
+                            required property var modelData
+                            readonly property var w: modelData[1]
+                            width: cbody.width
+                            spacing: 8
+                            Row {
+                                spacing: 14
+                                Num { text: w?.pct ?? "–"; font.pixelSize: 48; color: root.claudeInk(w?.pct) }
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 6
+                                    Lb { text: `% ${modelData[0]}`; color: Theme.fg }
+                                    Lb {
+                                        text: !w?.resets_at ? "" : modelData[2] ? root.claudeLeft(w.resets_at)
+                                            : "resets " + Qt.locale("en_US").toString(new Date(w.resets_at * 1000), Theme.state.clock24 ? "ddd HH:mm" : "ddd h:mm AP")
+                                    }
+                                }
+                            }
+                            Seg { width: parent.width; height: 6; n: 24; f: Math.min(1, (w?.pct ?? 0) / 100); on: (w?.pct ?? 0) >= 80 ? Theme.red : Theme.fg }
+                        }
+                    }
+
+                    Lb {
+                        topPadding: 6
+                        readonly property var td: root.claude?.today
+                        text: td ? `today · ${(td.tokens / 1e6).toFixed(1)} m tok · $${td.cost_usd.toFixed(2)}` : "today · –"
+                    }
+                    Lb {
+                        readonly property var ss: root.claude?.session
+                        text: ss ? `session · $${ss.cost_usd.toFixed(2)} · ctx ${ss.context_pct}% · +${ss.lines_added}/-${ss.lines_removed}` : "session · –"
                     }
                 }
             }

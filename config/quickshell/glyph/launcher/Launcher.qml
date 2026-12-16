@@ -34,7 +34,7 @@ PanelWindow {
         running: true
         onTriggered: root.apps = DesktopEntries.applications.values.filter(e => !e.noDisplay).map(e => ({
             id: e.id, name: e.name, src: root.icon(e.icon),
-            extra: `${e.id} ${e.genericName} ${(e.keywords ?? []).join(" ")}`.toLowerCase(), run: () => e.execute()
+            extra: `${e.id} ${e.genericName} ${(e.keywords ?? []).join(" ")}`.toLowerCase(), run: () => e.runInTerminal ? Quickshell.execDetached(["kitty", "-e", ...e.command]) : e.execute()
         })).sort((a, b) => a.name.localeCompare(b.name))
     }
     Connections {

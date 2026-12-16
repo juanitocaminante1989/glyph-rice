@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 
 // уведомления: новое — остров сверху и вспышка Glyph, история — карточками в быстрых настройках
@@ -33,6 +34,22 @@ Singleton {
             if (matches.length === 1) return desktopApp(matches[0]);
         }
         return { key: "name:" + name.toLowerCase(), name: name || "Unknown app" };
+    }
+    // клик по уведомлению: фокус окна приложения, а если окна нет — запуск
+    function open(n) {
+        const app = source(n);
+        const id = app.key.startsWith("desktop:") ? app.key.slice(8) : "";
+        const entry = id ? (DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id))
+                         : DesktopEntries.heuristicLookup(n.appName);
+        const names = [id, entry?.id, entry?.startupClass, n.appName, n.desktopEntry]
+            .filter(Boolean).map(s => s.replace(/\.desktop$/i, "").toLowerCase());
+        const win = Hyprland.toplevels.values.find(t => {
+            const c = (t.lastIpcObject?.class ?? "").toLowerCase();
+            return c && names.includes(c);
+        });
+        if (win) Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.focus({ window = "address:0x${win.address.replace(/^0x/, "")}" }))`]);
+        else if (entry?.runInTerminal) Quickshell.execDetached(["kitty", "-e", ...entry.command]);
+        else if (entry) entry.execute();
     }
     function remember(app) {
         if (!sources[app.key]) sources = Object.assign({}, sources, { [app.key]: app });

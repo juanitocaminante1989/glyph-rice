@@ -1,0 +1,46 @@
+# Glyph Touch Bar for tiny-dfr: black, white dots, one red. Installed to /etc/tiny-dfr/config.toml by install.sh,
+# which tiny-dfr merges over its own /usr/share/tiny-dfr/config.toml. Icons are the glyph_*.svg next to it,
+# drawn in make-icons.py
+
+# media keys without Fn, F-keys with Fn held — the way the bar was used before
+MediaLayerDefault = true
+# no button outlines: icons float on black like glyphs on the back of the phone
+ShowButtonOutlines = false
+# with outlines off the shift is invisible, and it spares the OLED
+EnablePixelShift = true
+# F-key labels in Doto, the dot-matrix face of the clock (install.sh puts it where root's fontconfig sees it)
+FontTemplate = "Doto:bold"
+AdaptiveBrightness = true
+ActiveBrightness = 128
+
+PrimaryLayerKeys = [
+    { Text = "F1",  Action = "F1"  },
+    { Text = "F2",  Action = "F2"  },
+    { Text = "F3",  Action = "F3"  },
+    { Text = "F4",  Action = "F4"  },
+    { Text = "F5",  Action = "F5"  },
+    { Text = "F6",  Action = "F6"  },
+    { Text = "F7",  Action = "F7"  },
+    { Text = "F8",  Action = "F8"  },
+    { Text = "F9",  Action = "F9"  },
+    { Text = "F10", Action = "F10" },
+    { Text = "F11", Action = "F11" },
+    { Text = "F12", Action = "F12" }
+]
+
+# Hyprland routes these to the shell, so the Glyph edges show every press: screen and keyboard brightness
+# (shell:bri*/kbl*), volume; Search opens the glyph launcher (hypr/hyprland/keybinds.lua)
+MediaLayerKeys = [
+    { Icon = "glyph_bri_down", Action = "BrightnessDown" },
+    { Icon = "glyph_bri_up",   Action = "BrightnessUp"   },
+    { Icon = "glyph_mic_off",  Action = "MicMute"        },
+    { Icon = "glyph_launcher", Action = "Search"         },
+    { Icon = "glyph_kbd_down", Action = "IllumDown"      },
+    { Icon = "glyph_kbd_up",   Action = "IllumUp"        },
+    { Icon = "glyph_prev",     Action = "PreviousSong"   },
+    { Icon = "glyph_play",     Action = "PlayPause"      },
+    { Icon = "glyph_next",     Action = "NextSong"       },
+    { Icon = "glyph_mute",     Action = "Mute"           },
+    { Icon = "glyph_vol_down", Action = "VolumeDown"     },
+    { Icon = "glyph_vol_up",   Action = "VolumeUp"       }
+]
