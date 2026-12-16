@@ -4,7 +4,7 @@ import qs.components
 import qs.services
 
 // карточка лимитов Claude Code в поповере бара (hover на значке claude): два кольца — 5 часов и неделя, ниже сегодня и сессия.
-// Данные — services/ClaudeUsage. То же содержимое, что у панели claude/Claude.qml
+// Данные и действия кнопок — services/ClaudeUsage
 Column {
     id: col
     spacing: 14
@@ -38,6 +38,34 @@ Column {
     Stat { visible: !!ClaudeUsage.data.session?.id; label: "context"; value: ClaudeUsage.data.session?.context_pct == null ? "—" : ClaudeUsage.data.session.context_pct + "%" }
     Stat { visible: !!ClaudeUsage.data.session?.id; label: "lines"; value: "+" + (ClaudeUsage.data.session?.lines_added ?? 0) + " / -" + (ClaudeUsage.data.session?.lines_removed ?? 0) }
     Stat { label: "updated"; value: ClaudeUsage.has ? ClaudeUsage.ago() : "waiting for a Claude Code turn" }
+
+    Rectangle { width: parent.width; height: 1; color: Theme.rim("bar") }
+
+    Rectangle {
+        width: parent.width
+        height: 48
+        radius: Theme.corner(24)
+        color: Theme.fg
+        Row {
+            anchors.centerIn: parent
+            spacing: 10
+            Icon { anchors.verticalCenter: parent.verticalCenter; text: "\u{F09D1}"; color: Theme.ink }
+            Lb { anchors.verticalCenter: parent.verticalCenter; text: "new session · sonnet + opus"; color: Theme.ink }
+        }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: ClaudeUsage.newSession() }
+    }
+
+    Rectangle {
+        width: parent.width
+        height: 40
+        radius: Theme.corner(20)
+        color: "transparent"
+        border { width: 1; color: Theme.rim("bar") }
+        Lb { anchors.centerIn: parent; text: "settings"; color: Theme.fg }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: ClaudeUsage.openSettings() }
+    }
 
     // кольцо лимита: заполнение — сколько потрачено, красное от ClaudeUsage.warn
     component Limit: Item {

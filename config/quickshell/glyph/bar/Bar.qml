@@ -23,7 +23,6 @@ PanelWindow {
     signal trayClicked
     signal powerClicked
     signal clockClicked
-    signal claudeClicked
 
     readonly property bool vert: Theme.state.barAt !== "top" // всё, кроме top (и неизвестное), — слева
     anchors { left: true; right: !vert; top: true; bottom: vert }
@@ -378,7 +377,6 @@ PanelWindow {
             Lb { visible: ClaudeUsage.has && !root.vert; text: "·"; px: 10 }
             Lb { visible: ClaudeUsage.has; text: ClaudeUsage.pct(ClaudeUsage.week); color: cl.ink; px: 10 }
             HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.claudeBarHot = hovered; root.claudeAt = cl.mapToItem(pill, cl.width, cl.height); } Component.onDestruction: root.claudeBarHot = false }
-            TapHandler { onTapped: root.claudeClicked() }
         }
     }
     Component {

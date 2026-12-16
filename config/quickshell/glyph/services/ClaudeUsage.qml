@@ -37,6 +37,16 @@ Singleton {
         return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : Math.floor(s / 3600) + " h ago";
     }
 
+    // кнопки карточки в баре. Путь claude полный: ~/.local/bin в PATH у hypr нет
+    function newSession() {
+        Quickshell.execDetached(["kitty", "--class", "claude", "-T", "claude", Quickshell.env("HOME") + "/.local/bin/claude", "--model", "sonnet", "--advisor", "opus"]);
+    }
+    // config.toml от claude-usage (как кнопка Settings в claude-usage-popup): создаём, если нет; $VISUAL/$EDITOR, иначе nvim, в kitty
+    function openSettings() {
+        Quickshell.execDetached(["sh", "-c",
+            'f="${XDG_CONFIG_HOME:-$HOME/.config}/claude-usage/config.toml"; mkdir -p "$(dirname "$f")"; [ -e "$f" ] || echo "# edit to taste" > "$f"; exec kitty --class claude-usage -T "claude usage settings" ${VISUAL:-${EDITOR:-nvim}} "$f"']);
+    }
+
     // метка «ago/idle» живёт от часов: раз в минуту, пока файл молчит
     Timer { running: root.has; interval: 60000; repeat: true; onTriggered: root.now = Date.now() / 1000 }
 
