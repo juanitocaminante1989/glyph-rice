@@ -31,7 +31,10 @@ PanelWindow {
         .filter(w => w.id > 0 && w.monitor?.name === mon && (w.id === current || w.id === sel || w.toplevels.values.length > 0))
         .sort((a, b) => a.id - b.id)
     readonly property var selWs: wss.find(w => w.id === sel) ?? null
-    readonly property var wins: selWs ? selWs.toplevels.values : []
+    // модель окон — сам ObjectModel воркспейса, а не массив из values: массив новый на каждое изменение, Repeater пересоздавал бы все
+    // плитки, и все снимки перезапускались разом (часть падала). Так уходит и приходит только одна плитка
+    readonly property var winModel: selWs ? selWs.toplevels : null
+    readonly property int winCount: selWs ? selWs.toplevels.values.length : 0
 
     onShownChanged: {
         if (!shown) return;
@@ -119,7 +122,7 @@ PanelWindow {
             readonly property real gap: 28
             readonly property real aspect: root.mw / root.mh
             readonly property real cap: 40
-            readonly property int n: root.wins.length
+            readonly property int n: root.winCount
             // сетка, в которой плитки крупнее всего: перебираем число колонок
             readonly property var grid: {
                 let best = { c: 1, w: 0, h: 0 };
@@ -135,7 +138,7 @@ PanelWindow {
             }
 
             Repeater {
-                model: root.wins
+                model: root.winModel
                 WinTile {
                     required property var modelData
                     required property int index

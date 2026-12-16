@@ -29,6 +29,19 @@ Item {
     // alto de la captura dentro de la ficha
     readonly property real boxH: height - cap
 
+    // Hyprland a veces corta la grabación ("Ending recording due to screencopy failure") y ScreencopyView no la reanuda: queda sólo el
+    // icono. Si con el panel abierto no hay imagen, se reengancha la captura (hasta 12 veces, cada 0,25 s)
+    property int retries: 0
+    property bool kick: false
+    Timer {
+        interval: 250
+        repeat: true
+        running: tile.live && !shot.hasContent && !tile.kick && tile.retries < 12
+        onTriggered: { tile.retries++; tile.kick = true; kickT.restart(); }
+    }
+    Timer { id: kickT; interval: 60; onTriggered: tile.kick = false }
+    onLiveChanged: if (live) retries = 0
+
     z: drag.active ? 100 : 0
 
     // el zoom desplaza todo el conjunto; dentro, la ficha (card) es lo que se arrastra y vuelve a su sitio al soltar
@@ -67,9 +80,10 @@ Item {
                     anchors.centerIn: parent
                     width: sourceSize.width * k
                     height: sourceSize.height * k
-                    captureSource: tile.toplevel.wayland ?? null
+                    captureSource: tile.kick ? null : (tile.toplevel.wayland ?? null)
                     live: tile.live
                     visible: hasContent
+                    onHasContentChanged: if (hasContent) tile.retries = 0
                 }
                 Image {
                     visible: !shot.hasContent
