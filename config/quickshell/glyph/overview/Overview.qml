@@ -40,9 +40,15 @@ PanelWindow {
     function close() { shown = false; }
     function toggle() { shown ? close() : open(); }
 
+    // выбрать воркспейс: показать его окна и сразу перейти на него (панель остаётся открытой, окно можно выбрать дальше)
+    function pick(id) {
+        if (id === sel && id === current) return;
+        sel = id;
+        Hyprland.dispatch(`hl.dsp.focus({ workspace = "${id}" })`);
+    }
     function step(d) {
         const i = wss.findIndex(w => w.id === sel);
-        sel = wss[Math.max(0, Math.min(wss.length - 1, i + d))]?.id ?? sel;
+        pick(wss[Math.max(0, Math.min(wss.length - 1, i + d))]?.id ?? sel);
     }
     function go(address) {
         Hyprland.dispatch(`hl.dsp.focus({ workspace = "${sel}" })`);
@@ -99,7 +105,7 @@ PanelWindow {
                     mh: root.mh
                     selected: modelData.id === root.sel
                     current: modelData.id === root.current
-                    onPicked: root.sel = modelData.id
+                    onPicked: root.pick(modelData.id)
                     onDropped: address => root.send(address, modelData.id)
                 }
             }
