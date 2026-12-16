@@ -13,6 +13,12 @@ Icon {
     required property var match      // RegExp по class окна
     required property var command    // что запустить, когда окна нет
     required property string glyph
+    required property var ids        // id записей .desktop: хоть одна установлена — значок виден
+
+    // установленная запись (DesktopEntries подгружает их по одной, биндинг дозаполнится сам). Запущенное окно считаем установленным
+    // и без записи: flatpak и AppImage
+    readonly property var entry: DesktopEntries.applications.values.find(e => app.ids.includes(e.id)) ?? null
+    readonly property bool installed: !!entry || !!win
 
     // окно: первое по class. lastIpcObject обновляется шеллом на событиях hypr
     readonly property var win: Hyprland.toplevels.values.find(t => app.match.test(t.lastIpcObject?.class ?? "")) ?? null
@@ -26,7 +32,7 @@ Icon {
     color: !win ? Theme.mute : shown ? Theme.fg : Theme.grey
 
     function open() {
-        if (!win) { Quickshell.execDetached(command); return; }
+        if (!win) { if (entry) entry.execute(); else Quickshell.execDetached(command); return; }
         // class как есть: у steam и discord своя, адрес hypr в IPC не нужен. Спецворкспейс по focus сам выезжает
         Hyprland.dispatch(`hl.dsp.focus({ window = "class:^${win.lastIpcObject.class}$" })`);
     }
