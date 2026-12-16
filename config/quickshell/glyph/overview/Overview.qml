@@ -40,20 +40,34 @@ PanelWindow {
     function close() { shown = false; }
     function toggle() { shown ? close() : open(); }
 
-    // выбрать воркспейс: показать его окна и сразу перейти на него (панель остаётся открытой, окно можно выбрать дальше)
-    function pick(id) {
-        if (id === sel && id === current) return;
-        sel = id;
-        Hyprland.dispatch(`hl.dsp.focus({ workspace = "${id}" })`);
-    }
+    // выбрать воркспейс: показать его окна (←→, клик по миниатюре — сразу commit). Сам переход — в commit
+    function pick(id) { sel = id; }
     function step(d) {
         const i = wss.findIndex(w => w.id === sel);
         pick(wss[Math.max(0, Math.min(wss.length - 1, i + d))]?.id ?? sel);
     }
-    function go(address) {
-        Hyprland.dispatch(`hl.dsp.focus({ workspace = "${sel}" })`);
-        if (address) Hyprland.dispatch(`hl.dsp.focus({ window = "address:${address}" })`);
-        close();
+    // перейти на воркспейс (и к окну). Пока панель открыта, у неё эксклюзивный фокус клавиатуры, и при закрытии hypr возвращает его
+    // последнему окну — оно на прежнем воркспейсе, и переход откатывается. Поэтому сначала закрываем, ждём, пока фокус отпущен,
+    // и только потом переходим
+    property var pending: null
+    function commit(id, address) {
+        const ws = wss.find(w => w.id === id);
+        const last = ws?.lastIpcObject?.lastwindow ?? "";
+        pending = { id, address: address || (last && last !== "0x0" ? last : "") };
+        shown = false;
+        commitT.restart();
+    }
+    function go(address) { commit(sel, address); }
+    Timer {
+        id: commitT
+        interval: 120
+        onTriggered: {
+            const p = root.pending;
+            if (!p) return;
+            root.pending = null;
+            Hyprland.dispatch(`hl.dsp.focus({ workspace = "${p.id}" })`);
+            if (p.address) Hyprland.dispatch(`hl.dsp.focus({ window = "address:${p.address}" })`);
+        }
     }
     function send(address, id) {
         Hyprland.dispatch(`hl.dsp.window.move({ workspace = "${id}", follow = false, window = "address:${address}" })`);
@@ -105,7 +119,7 @@ PanelWindow {
                     mh: root.mh
                     selected: modelData.id === root.sel
                     current: modelData.id === root.current
-                    onPicked: { root.pick(modelData.id); root.close(); } // клик — перейти и выйти, чтобы результат был виден; листать без выхода — ←→
+                    onPicked: root.commit(modelData.id) // клик — перейти и выйти; листать без перехода — ←→, перейти — ↵
                     onDropped: address => root.send(address, modelData.id)
                 }
             }
