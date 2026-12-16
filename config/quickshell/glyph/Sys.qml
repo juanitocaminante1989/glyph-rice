@@ -41,6 +41,10 @@ Singleton {
     readonly property bool hasBri: !!Backlight.dev // нет подсветки (ПК с монитором) — регуляторов яркости нет
     function setBri(v) { Backlight.set(v); }
     Binding { target: Backlight; property: "steps"; value: Theme.state.briSteps }
+    // keyboard backlight (services/KbdLight); no kbd_backlight LED — no slider, no OSD
+    readonly property real kbl: KbdLight.value
+    readonly property bool hasKbl: !!KbdLight.dev
+    function setKbl(v) { KbdLight.set(v); }
 
     // ---- раскладка: старт — main-клавиатура из hyprctl, дальше событие activelayout ----
     property string kbd: ""

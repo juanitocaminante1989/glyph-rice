@@ -7,6 +7,8 @@ import Quickshell.Services.UPower
 import Quickshell.Wayland
 import qs
 import qs.components
+import qs.settings
+import qs.services
 
 // Glyph: края экрана как светодиоды на спинке, вместо OSD и попапов посреди экрана.
 // Сверху — вспышка на уведомление (у критических красная) и «остров» с ним, справа — громкость/яркость снизу вверх,
@@ -55,6 +57,11 @@ Scope {
     Connections {
         target: Sys
         function onBriChanged() { root.level("bri", Sys.bri); }
+    }
+    // keyboard backlight: on every key press (moved), so it also shows at 0 and at the top
+    Connections {
+        target: KbdLight
+        function onMoved() { root.level("kbl", KbdLight.value); }
     }
     Timer { id: sideT; interval: 3000; onTriggered: side.shown = false }
 
@@ -113,10 +120,15 @@ Scope {
         const enabled = warning ? (Theme.state.notifyLowBattery ?? Theme.state.notifyPower) : Theme.state.notifyPower;
         if (root.armed && enabled && root.bat?.isLaptopBattery) root.push({ app: "power", summary, body: `${root.pct}%` + (time ? ` · ${time}` : ""), glyph, crit });
     }
+    function powerMode() { if (root.bat?.isPresent) Rules.setMode(UPower.onBattery ? 0 : 3); }
+    // при старте — по текущему состоянию зарядки (когда UPower уже ответил)
+    Timer { running: true; interval: 2000; onTriggered: root.powerMode() }
     Connections {
         target: UPower
         function onOnBatteryChanged() {
             root.warned = 100;
+            // режим питания по зарядке: от батареи — ultra (0), от сети — performance (3, Rules.setMode сам урежет до доступного)
+            root.powerMode();
             if (UPower.onBattery) root.power("On battery", "\u{F0079}", root.bat.timeToEmpty ? `${root.hm(root.bat.timeToEmpty)} left` : "");
             else root.power("Charging", "\u{F0084}", root.bat.timeToFull ? `full in ${root.hm(root.bat.timeToFull)}` : "");
         }
@@ -312,7 +324,12 @@ Scope {
                             // от объекта остаётся пустая обёртка без actions
                             TapHandler {
                                 onTapped: {
-                                    root.refs[c.key]?.actions?.find(a => a.identifier === "default")?.invoke();
+                                    const n = root.refs[c.key];
+                                    // «default»; нет — единственное действие (у Cachy-Update это «run»: открывает терминал)
+                                    const act = n?.actions?.find(a => a.identifier === "default")
+                                        ?? (n?.actions?.length === 1 ? n.actions[0] : null);
+                                    if (act) act.invoke();
+                                    else if (n?.appName !== undefined) Notes.open(n);
                                     root.dismiss(c.key);
                                 }
                             }
@@ -341,7 +358,7 @@ Scope {
         Tag {
             vertical: true // у вертикальной полосы и капсула стоит: иконка над числом
             anchors { right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
-            Icon { text: root.kind === "bri" ? "\u{F00E0}" : Sys.muted ? "\u{F075F}" : "\u{F057E}" }
+            Icon { text: root.kind === "bri" ? "\u{F00E0}" : root.kind === "kbl" ? "\u{F030C}" : Sys.muted ? "\u{F075F}" : "\u{F057E}" }
             Num { text: Math.round(root.value * 100); font.pixelSize: 30 }
         }
     }

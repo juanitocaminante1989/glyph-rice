@@ -14,7 +14,7 @@ PACMAN=(
     base-devel git curl jq python python-gobject
     # сессия
     hyprland hypridle hyprsunset hyprpicker xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
-    sddm quickshell polkit-gnome gnome-keyring geoclue upower xdg-user-dirs
+    sddm polkit-gnome gnome-keyring geoclue upower xdg-user-dirs
     # звук, сеть, bluetooth
     pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager bluez bluez-utils blueman power-profiles-daemon
     # утилиты, которые зовут бинды и шелл
