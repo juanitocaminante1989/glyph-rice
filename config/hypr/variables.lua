@@ -21,7 +21,8 @@ return {
 
     -- Apps
     terminal                   = "kitty", -- не -1: общий процесс, сломав GL после сна (AMD и Intel), белил все новые окна до перезагрузки (#12); цена — ~230 мс вместо ~20
-    browser                    = "brave",
+    -- без выбора в настройках (glyph-apps/browser) — браузер по умолчанию системы, а не конкретный
+    browser                    = 'gtk-launch "$(xdg-settings get default-web-browser)"',
     fileExplorer               = "thunar",
     audioSettings              = "pavucontrol",
     -- программы спец-воркспейсов (запускаются, если там пусто) и редактор. Бинды читают их при нажатии,
