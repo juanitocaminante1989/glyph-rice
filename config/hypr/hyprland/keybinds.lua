@@ -34,6 +34,8 @@ hl.bind("SUPER + N", hl.dsp.global("shell:ward"))
 hl.bind("SUPER + P", hl.dsp.global("shell:pact"))
 hl.bind("SUPER + A", hl.dsp.global("shell:quick")) -- быстрые настройки glyph
 hl.bind("SUPER + SHIFT + W", hl.dsp.global("shell:wall")) -- обои glyph
+hl.bind("CTRL + SUPER + up", hl.dsp.global("shell:overview")) -- обзор воркспейсов и окон, как Mission Control
+hl.bind("CTRL + SUPER + down", hl.dsp.global("shell:overviewClose"))
 hl.bind(vars.kbSession, hl.dsp.global("shell:power"))
 hl.bind(vars.kbPower, hl.dsp.global("shell:power"))
 hl.bind(vars.kbLock, hl.dsp.exec_cmd(vars.lockCmd))

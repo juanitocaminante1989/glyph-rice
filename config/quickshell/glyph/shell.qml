@@ -13,6 +13,7 @@ import "glyph"
 import "home"
 import "launcher"
 import "note"
+import "overview"
 import "power"
 import "prefs"
 import "quick"
@@ -46,6 +47,7 @@ ShellRoot {
     Shot { id: shot }
     Vpn { id: vpn; wifiNetwork: quick.net }
     Walls { id: walls }
+    Overview { id: overview }
 
     Variants {
         model: Quickshell.screens
@@ -163,6 +165,8 @@ ShellRoot {
     Shortcut { name: "note"; description: "quick note"; onPressed: note.toggle() }
     Shortcut { name: "charms"; description: "emoji, kaomoji, symbols"; onPressed: charms.toggle() }
     Shortcut { name: "wall"; description: "wallpapers"; onPressed: walls.toggle() }
+    Shortcut { name: "overview"; description: "overview: workspaces and windows"; onPressed: overview.toggle() }
+    Shortcut { name: "overviewClose"; description: "close the overview"; onPressed: overview.close() }
     Shortcut { name: "game"; description: "game mode"; onPressed: Rules.store.game = !Rules.store.game }
 
     component Shortcut: GlobalShortcut { appid: "shell" }
