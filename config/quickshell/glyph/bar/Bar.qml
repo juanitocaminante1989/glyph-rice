@@ -22,6 +22,7 @@ PanelWindow {
     signal trayClicked
     signal powerClicked
     signal clockClicked
+    signal claudeClicked
 
     readonly property bool vert: Theme.state.barAt !== "top" // всё, кроме top (и неизвестное), — слева
     anchors { left: true; right: !vert; top: true; bottom: vert }
@@ -183,7 +184,7 @@ PanelWindow {
                     Loader {
                         id: part
                         required property string modelData
-                        readonly property bool quick: modelData !== "mode" && modelData !== "power"
+                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude"].includes(modelData)
                         sourceComponent: root.parts[modelData] ?? null
                         visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery)
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
@@ -193,8 +194,28 @@ PanelWindow {
             }
         }
     }
-    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC })
+    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC })
     Component { id: layoutC; Lb { text: Sys.layout; px: 10 } }
+    // steam и discord: видны ли окна, клик — показать или запустить (bar/App.qml)
+    Component { id: steamC; App { match: /^steam$/; command: ["steam"]; glyph: "\u{F04D3}" } }
+    Component { id: discordC; App { match: /^(discord|vesktop|equibop|legcord|armcord)$/i; command: ["discord"]; glyph: "\u{F066F}" } }
+    // лимиты Claude Code: 5 ч · неделя. Серый — давно нет ходов, красный — от ClaudeUsage.warn. Нет данных — значок, без цифр
+    Component {
+        id: claudeC
+        Pile {
+            spacing: 8
+            TapHandler { onTapped: root.claudeClicked() }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            readonly property color ink: ClaudeUsage.hot ? Theme.red : ClaudeUsage.idle || !ClaudeUsage.has ? Theme.grey : Theme.fg
+            Icon { text: "\u{F09D1}"; color: parent.ink; font.pixelSize: 17 }
+            Lb {
+                visible: ClaudeUsage.has
+                text: ClaudeUsage.pct(ClaudeUsage.five) + "·" + ClaudeUsage.pct(ClaudeUsage.week)
+                color: parent.ink
+                px: 10
+            }
+        }
+    }
     // кот RunCat: чем больше cpu, тем быстрее бежит (250 мс на кадр в простое, 50 на полной). cpu опрашивается, пока он в трее;
     // Binding не в делегате — уничтоженный значение не возвращает. Серый как есть, в светлой теме на белом теряется — чёрный, как buds
     Component {

@@ -7,6 +7,7 @@ import "bar"
 import "buds"
 import "cal"
 import "charms"
+import "claude"
 import "clip"
 import "deck"
 import "glyph"
@@ -39,6 +40,7 @@ ShellRoot {
     Glyph {}
     Buds {}
     Cal { id: cal }
+    Claude { id: claude }
     Clip { id: clip }
     Note { id: note }
     Charms { id: charms }
@@ -64,6 +66,7 @@ ShellRoot {
                 onTrayClicked: quick.toggle()
                 onPowerClicked: power.visible ? power.close() : power.open()
                 onClockClicked: cal.toggle()
+                onClaudeClicked: claude.toggle()
             }
         }
     }
