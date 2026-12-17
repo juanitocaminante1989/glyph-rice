@@ -16,6 +16,7 @@ Grid {
     property var used: []
     property var dim: []
     property var widths: null
+    property var tags: ({})      // id → sección, debajo del nombre
     property int cur: 0
     signal toggled(string key)
 
@@ -72,6 +73,7 @@ Grid {
                 }
             }
             Lb { anchors.horizontalCenter: parent.horizontalCenter; text: it.modelData; px: 10; color: it.on ? Theme.fg : Theme.grey }
+            Lb { visible: !!root.tags[it.modelData]; anchors.horizontalCenter: parent.horizontalCenter; text: root.tags[it.modelData] ?? ""; px: 8; color: Theme.mute }
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 4

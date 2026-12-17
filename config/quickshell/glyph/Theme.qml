@@ -245,7 +245,8 @@ Singleton {
             property bool quickHover: true // быстрые настройки по наведению на правый край
             property bool deckHover: true  // deck — панель снизу по центру, вылезает по наведению на край
             property var deck: ["clock", "weather", "perf", "net", "media"] // её секции по порядку, см. decks
-            property var bar: ["privacy", "layout", "wifi", "bluetooth", "sound", "notes", "battery", "mode", "power"] // трей бара сверху вниз, см. bars
+            property var bar: ["privacy", "layout", "conn", "sound", "notes", "battery", "power"] // трей бара сверху вниз, см. bars
+            property var barSplit: []      // grupos de bar (sys, apps, conn) que enseñan sus piezas sueltas en vez de una tarjeta
             property bool barTitle: true   // заголовок окна столбиком в баре
             property string barAt: "left" // left или top; за баром едут календарь, карточка батареи, дом, остров и вспышка Glyph
             // свои у монитора, по модели (Theme.sid): { "TS2700-S6-1": { bar: false, home: false, wall: "…", widgets: […] } }; нет — общие (Theme.scr)
@@ -266,7 +267,11 @@ Singleton {
     // секции deck
     readonly property var decks: ["clock", "weather", "perf", "net", "media"]
     // трей бара
-    readonly property var bars: ["layout", "wifi", "bluetooth", "sound", "notes", "battery", "mode", "power", "cat", "claude", "steam", "discord", "privacy", "temp", "net", "disk", "vpn", "clean", "sys", "apps", "conn"]
+    // paleta de Prefs → BAR, por secciones: sistema, red, apps, indicadores. Wifi, bluetooth, temp, net, disk, vpn, clean, steam y discord
+    // no están: viven dentro de los grupos conn, sys y apps (se sueltan con barSplit). mode se fue a battery (rueda sobre la batería)
+    readonly property var bars: ["sys", "battery", "power", "sound", "layout", "conn", "apps", "notes", "claude", "privacy", "cat"]
+    // grupos → piezas sueltas que enseñan cuando el grupo está en barSplit
+    readonly property var barMembers: ({ sys: ["temp", "net", "disk", "vpn", "clean"], apps: ["steam", "discord"], conn: ["wifi", "bluetooth"] })
 
     // ---- вид всего, что вне шелла. Зовёт только shell.qml: на старте, при смене темы и цвета ----
     // hypr наследует demonshot: монитор, ввод, простой, ночник и движение ставит его же Rules (shell.qml), анимации — из

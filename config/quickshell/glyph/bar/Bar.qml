@@ -180,7 +180,7 @@ PanelWindow {
                 spacing: 20
 
                 Repeater {
-                    model: Theme.state.bar
+                    model: root.barParts
                     Loader {
                         id: part
                         required property string modelData
@@ -194,6 +194,8 @@ PanelWindow {
             }
         }
     }
+    // piezas del tray tras abrir los grupos de Theme.state.barSplit en sus miembros
+    readonly property var barParts: [].concat(...Array.from(Theme.state.bar).map(k => Array.from(Theme.state.barSplit ?? []).includes(k) ? (Theme.barMembers[k] ?? [k]) : [k]))
     readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC, temp: tempC, net: netC, disk: diskC, vpn: vpnC, clean: cleanC, sys: sysC, apps: appsC, conn: connC })
     // privacy: a red pill while something listens, films or captures the screen (services/Privacy; glyph's own recording
     // too). Icons only; hovered on a top bar it opens up to say which apps
@@ -255,7 +257,7 @@ PanelWindow {
         }
     }
     Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") }
-    Binding { target: SysStats; property: "bar"; value: ["temp", "net", "disk", "clean", "sys"].some(k => Theme.state.bar.includes(k)) }
+    Binding { target: SysStats; property: "bar"; value: ["temp", "net", "disk", "clean", "sys"].some(k => root.barParts.includes(k)) }
 
     // ---- módulos de sistema, mismo estilo que claude: glifo + cifras Space Mono. Rojo cuando algo se calienta o se llena ----
     // sys: grupo compacto (temperatura + aviso) que reúne temp, red, disco, vpn y limpieza en una tarjeta al pasar el ratón
@@ -436,6 +438,8 @@ PanelWindow {
                 radius: 7
                 color: "transparent"
                 border { width: 1.5; color: Theme.grey }
+                // rueda sobre la batería — modo de energía (antes: pieza «mode»)
+                Notch { onNotch: d => Rules.setMode(Math.max(0, Math.min(Rules.modeCount - 1, Rules.mode + (d > 0 ? 1 : -1)))) }
                 Rectangle {
                     x: 3
                     y: parent.height - 3 - height

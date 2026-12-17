@@ -26,6 +26,14 @@ PanelWindow {
     readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
     readonly property var r: Rules.store
 
+    // sección de cada pieza del tray (debajo del nombre en la paleta) y qué grupos se pueden soltar
+    readonly property var barTags: ({ sys: "group · system", battery: "system", power: "system", sound: "system", layout: "system",
+                                      conn: "group · network", apps: "group · apps", notes: "status", claude: "status", privacy: "status", cat: "status" })
+    function splitFlip(k) {
+        const a = Array.from(Theme.state.barSplit ?? []);
+        Theme.state.barSplit = a.includes(k) ? a.filter(x => x !== k) : [...a, k];
+    }
+
     // глифы видов дома, секций deck и трея бара
     readonly property var icons: ({
         weather: "\u{F0595}", calendar: "\u{F00ED}", cpu: "\u{F061A}", ram: "\u{F035B}", gpu: "\u{F08AE}", disk: "\u{F02CA}",
@@ -543,6 +551,9 @@ PanelWindow {
                 ["Bar layout", col, "tray items раскладка трей"],
                 ["Bar position", edges, "top left edge край положение"],
                 ["Window title", windowTitle, "заголовок окна"],
+                ["Split sys", splitSys, "group suelto temperatura red disco vpn"],
+                ["Split conn", splitConn, "group suelto wifi bluetooth"],
+                ["Split apps", splitApps, "group suelto steam discord"],
                 ...barTray.searchItems
             ]
             caption: `bar · ${Theme.state.bar.length} of ${Theme.bars.length} in the tray · ${onTop ? "top" : "left"} edge`
@@ -694,13 +705,18 @@ PanelWindow {
                     }
                     Item { width: 1; height: 12 }
                     Toggle { id: windowTitle; width: 200; text: "window title"; on: Theme.state.barTitle; onFlip: Theme.state.barTitle = !Theme.state.barTitle }
+                    Toggle { id: splitSys; width: 200; text: "sys · split"; on: Array.from(Theme.state.barSplit ?? []).includes("sys"); onFlip: root.splitFlip("sys") }
+                    Toggle { id: splitConn; width: 200; text: "conn · split"; on: Array.from(Theme.state.barSplit ?? []).includes("conn"); onFlip: root.splitFlip("conn") }
+                    Toggle { id: splitApps; width: 200; text: "apps · split"; on: Array.from(Theme.state.barSplit ?? []).includes("apps"); onFlip: root.splitFlip("apps") }
                     Lb { topPadding: 6; text: bar.onTop ? "left of the clock" : "above the clock"; px: 10 }
                 }
             }
 
             Tray {
                 id: barTray
-                ids: Theme.bars
+                // lo que el usuario ya tenía puesto y ya no está en la paleta (wifi, mode…) se sigue pudiendo quitar
+                ids: Theme.bars.concat(Theme.state.bar.filter(k => !Theme.bars.includes(k)))
+                tags: root.barTags
                 icons: root.icons
                 used: Theme.state.bar
                 onToggled: key => bar.cur = root.flip("bar", key, bar.cur)
