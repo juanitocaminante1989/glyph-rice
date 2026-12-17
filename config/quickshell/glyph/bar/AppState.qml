@@ -2,21 +2,33 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import qs
 
-// estado de un programa (steam, discord) sin dibujo: lo usa el grupo «apps» de la barra. Misma lógica que App.qml —
-// instalado, ventana, a la vista—, más open() y quit()
+// estado de una app fijada en el grupo «apps» (Theme.state.barApps), sin dibujo. key: «steam», «discord» (Theme.appPresets,
+// con su cierre y sus clientes) o el id de un .desktop. Misma lógica que App.qml —instalado, ventana, a la vista—, más
+// proceso vivo (apps en la bandeja), open() y quit()
 Item {
     id: app
 
-    required property string name
-    required property var match
-    required property var command
-    required property string glyph
-    required property var ids
-    property var procs: []
-    property var quitCommand: []
+    required property string key
 
+    readonly property var preset: Theme.appPresets[key] ?? null
+    readonly property var ids: preset ? preset.ids : [key]
+    // DesktopEntries carga de a poco: leer .values hace que el binding se repita al llegar
     readonly property var entry: DesktopEntries.applications.values.find(e => app.ids.includes(e.id)) ?? null
+    readonly property string name: preset?.name ?? entry?.name ?? key
+    readonly property string glyph: preset?.glyph ?? ""
+    readonly property string icon: entry?.icon ?? ""
+    readonly property var command: preset?.command ?? entry?.command ?? []
+    readonly property var quitCommand: preset?.quitCommand ?? []
+    // comm del proceso (15 letras): el binario del Exec, o los del preset
+    readonly property var procs: preset?.procs ?? (command.length ? [command[0].split("/").pop().slice(0, 15)] : [])
+    readonly property var match: {
+        if (preset) return preset.match;
+        const c = (entry?.startupClass || key).replace(/\.desktop$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return new RegExp("^" + c + "$", "i");
+    }
+
     readonly property var win: Hyprland.toplevels.values.find(t => app.match.test(t.lastIpcObject?.class ?? "")) ?? null
     readonly property bool installed: !!entry || !!win
     readonly property bool shown: {
@@ -26,7 +38,7 @@ Item {
     // proceso vivo aunque no haya ventana (equibop, steam en la bandeja): pgrep por comm cada 4 s y al abrir la tarjeta
     property bool running: false
     readonly property bool alive: !!win || running
-    readonly property string state: win ? (shown ? "on screen" : "hidden") : running ? "in tray" : "closed"
+    readonly property string status: win ? (shown ? "on screen" : "hidden") : running ? "in tray" : "closed"
     function refresh() { if (procs.length) probe.running = true; }
     Process {
         id: probe
@@ -37,7 +49,7 @@ Item {
     Timer { id: after; interval: 1500; onTriggered: app.refresh() }
 
     function open() {
-        if (!win) { if (entry) entry.execute(); else Quickshell.execDetached(command); return; }
+        if (!win) { if (entry) entry.execute(); else if (command.length) Quickshell.execDetached(command); return; }
         Hyprland.dispatch(`hl.dsp.focus({ window = "class:^${win.lastIpcObject.class}$" })`);
     }
     function quit() {

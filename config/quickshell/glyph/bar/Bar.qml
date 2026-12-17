@@ -184,8 +184,9 @@ PanelWindow {
                     Loader {
                         id: part
                         required property string modelData
-                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps"].includes(modelData)
-                        sourceComponent: root.parts[modelData] ?? null
+                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps"].includes(modelData) && !modelData.startsWith("app:")
+                        sourceComponent: modelData.startsWith("app:") ? appC : (root.parts[modelData] ?? null)
+                        onLoaded: if (item && item.appKey !== undefined) item.appKey = modelData.slice(4)
                         visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched) && (part.item?.installed ?? true)
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
                         HoverHandler { enabled: part.quick; cursorShape: Qt.PointingHandCursor }
@@ -195,7 +196,7 @@ PanelWindow {
         }
     }
     // piezas del tray tras abrir los grupos de Theme.state.barSplit en sus miembros
-    readonly property var barParts: [].concat(...Array.from(Theme.state.bar).map(k => Array.from(Theme.state.barSplit ?? []).includes(k) ? (Theme.barMembers[k] ?? [k]) : [k]))
+    readonly property var barParts: [].concat(...Array.from(Theme.state.bar).map(k => !Array.from(Theme.state.barSplit ?? []).includes(k) ? [k] : k === "apps" ? Array.from(Theme.state.barApps ?? []).map(a => "app:" + a) : (Theme.barMembers[k] ?? [k])))
     readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC, temp: tempC, net: netC, disk: diskC, vpn: vpnC, clean: cleanC, sys: sysC, apps: appsC, conn: connC })
     // privacy: a red pill while something listens, films or captures the screen (services/Privacy; glyph's own recording
     // too). Icons only; hovered on a top bar it opens up to say which apps
@@ -292,6 +293,28 @@ PanelWindow {
             text: "\u{F003B}"
             color: root.appList.some(a => a.shown) ? Theme.fg : root.appList.some(a => a.alive) ? Theme.grey : Theme.mute
             HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.appsBarHot = hovered; root.appsAt = ap.mapToItem(pill, ap.width, ap.height); } Component.onDestruction: root.appsBarHot = false }
+        }
+    }
+    // app suelta (grupo apps en split): icono de la app; más tenue si está cerrada, clic — mostrar/abrir
+    Component {
+        id: appC
+        Item {
+            id: ax
+            property string appKey: ""
+            readonly property var st: root.appByKey(appKey)
+            readonly property bool installed: !!st?.installed
+            width: 22
+            height: 22
+            opacity: st?.shown ? 1 : st?.alive ? 0.6 : 0.35
+            Icon { visible: !!ax.st?.glyph; anchors.centerIn: parent; text: ax.st?.glyph ?? ""; font.pixelSize: 19 }
+            Image {
+                visible: !ax.st?.glyph && status === Image.Ready
+                anchors.centerIn: parent
+                width: 20; height: 20; sourceSize: Qt.size(20, 20)
+                source: ax.st?.icon ? Quickshell.iconPath(ax.st.icon, true) : ""
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: ax.st?.open() }
         }
     }
     // conn: wifi y bluetooth juntos y pegados; clic — ajustes rápidos
@@ -723,17 +746,22 @@ PanelWindow {
         }
     }
 
-    // apps: steam y discord. Fila por programa: estado, clic — mostrar/abrir, quit — cerrar
-    AppState { id: steamS; name: "steam"; match: /^steam$/; ids: ["steam", "com.valvesoftware.Steam"]; procs: ["steam"]; quitCommand: ["sh", "-c", "pgrep -x steam >/dev/null && exec steam -shutdown"]; command: ["steam"]; glyph: "\u{F04D3}" }
-    AppState { id: discordS; name: "discord"; match: /^(discord|vesktop|equibop|legcord|armcord)$/i; ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"]; procs: ["Discord", "discord", "vesktop", "equibop", "legcord", "armcord"]; command: ["discord"]; glyph: "\u{F066F}" }
-    readonly property var appList: [steamS, discordS].filter(a => a.installed)
+    // apps: las fijadas en Theme.state.barApps (Prefs → BAR APPS). Un AppState por app; fila por programa: estado,
+    // clic — mostrar/abrir, quit — cerrar, clic derecho — desfijar
+    Item {
+        visible: false
+        Repeater { id: appRep; model: Array.from(Theme.state.barApps ?? []); AppState { required property string modelData; key: modelData } }
+    }
+    readonly property var appAll: { void appRep.count; return Array.from({ length: appRep.count }, (_, n) => appRep.itemAt(n)).filter(a => !!a); }
+    readonly property var appList: appAll.filter(a => a.installed)
+    function appByKey(k) { return appAll.find(a => a.key === k) ?? null; }
     Card {
         id: appsPop
         host: pill
         vert: root.vert
         barHot: root.appsBarHot
         at: root.appsAt
-        cw: 320
+        cw: 340
         onOpenedChanged: if (opened) root.appList.forEach(a => a.refresh())
         Repeater {
             model: root.appList
@@ -744,16 +772,26 @@ PanelWindow {
                 height: 48
                 radius: Theme.corner(24)
                 color: arH.hovered ? Theme.s3 : Theme.tile("bar")
-                Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.glyph; color: ar.modelData.shown ? Theme.fg : ar.modelData.alive ? Theme.grey : Theme.mute }
-                Lb { x: 50; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.name; color: Theme.fg; px: 11 }
-                Lb { anchors { right: parent.right; rightMargin: ar.modelData.alive ? 66 : 16; verticalCenter: parent.verticalCenter } text: ar.modelData.state; px: 10 }
+                readonly property color ink: modelData.shown ? Theme.fg : modelData.alive ? Theme.grey : Theme.mute
+                Icon { visible: !!ar.modelData.glyph; x: 16; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.glyph; color: ar.ink }
+                Image {
+                    visible: !ar.modelData.glyph && status === Image.Ready
+                    x: 16; anchors.verticalCenter: parent.verticalCenter
+                    width: 20; height: 20; sourceSize: Qt.size(20, 20)
+                    opacity: ar.modelData.shown ? 1 : ar.modelData.alive ? 0.6 : 0.35
+                    source: ar.modelData.icon ? Quickshell.iconPath(ar.modelData.icon, true) : ""
+                }
+                Lb { x: 50; width: parent.width - 50 - 140; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.name; color: Theme.fg; px: 11 }
+                Lb { anchors { right: parent.right; rightMargin: ar.modelData.alive ? 66 : 16; verticalCenter: parent.verticalCenter } text: ar.modelData.status; px: 10 }
                 Lb { visible: ar.modelData.alive; anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } text: "quit"; color: Theme.red; px: 10
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: ar.modelData.quit() } }
                 HoverHandler { id: arH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: ar.modelData.open() }
+                TapHandler { acceptedButtons: Qt.RightButton; onTapped: Theme.state.barApps = Array.from(Theme.state.barApps).filter(k => k !== ar.modelData.key) }
             }
         }
+        Lb { text: root.appList.length ? "right-click to unpin · add in prefs › bar apps" : "no apps pinned · add them in prefs › bar apps"; px: 9; color: Theme.mute }
     }
 
     // conn: wifi y bluetooth. Fila por radio: red o dispositivo y un interruptor

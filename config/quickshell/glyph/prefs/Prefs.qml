@@ -20,10 +20,10 @@ PanelWindow {
 
     property int sel: 0
     signal wallRequested // обои — свой экран (wall/Walls), его открывает shell.qml
-    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "SHELL"]
+    readonly property var sections: ["HOME", "DECK", "BAR", "LOOK", "STYLE", "WINDOWS", "DISPLAY", "AUDIO", "POWER", "INPUT", "REGION", "APPS", "NOTIFICATIONS", "IDLE", "SHELL", "BAR APPS"]
     readonly property string moves: "shift ←→ move · ↵ swap · del drop · drag"
     readonly property string rings: "drag round the rings · scroll"
-    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", ""]
+    readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", "", "↵ or click pins · ✕ unpins"]
     readonly property var r: Rules.store
 
     // sección de cada pieza del tray (debajo del nombre en la paleta) y qué grupos se pueden soltar
@@ -1481,6 +1481,14 @@ PanelWindow {
             searchItems: appsPrefs.searchItems
             caption: "default apps"
             AppPrefs { id: appsPrefs; active: root.shown && parent.visible }
+        }
+
+        Page {
+            k: 15
+            searchAliases: "apps bar fijar grupo"
+            searchItems: barApps.searchItems
+            caption: `bar apps · ${Array.from(Theme.state.barApps ?? []).length} pinned in the apps group`
+            BarApps { id: barApps; active: root.shown && parent.visible }
         }
 
         Page {

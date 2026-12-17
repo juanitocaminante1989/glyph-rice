@@ -246,6 +246,7 @@ Singleton {
             property bool deckHover: true  // deck — панель снизу по центру, вылезает по наведению на край
             property var deck: ["clock", "weather", "perf", "net", "media"] // её секции по порядку, см. decks
             property var bar: ["privacy", "layout", "conn", "sound", "notes", "battery", "power"] // трей бара сверху вниз, см. bars
+            property var barApps: ["steam", "discord"] // apps fijadas del grupo «apps»: preset (steam, discord) o id de .desktop (Prefs → BAR APPS)
             property var barSplit: []      // grupos de bar (sys, apps, conn) que enseñan sus piezas sueltas en vez de una tarjeta
             property bool barTitle: true   // заголовок окна столбиком в баре
             property string barAt: "left" // left или top; за баром едут календарь, карточка батареи, дом, остров и вспышка Glyph
@@ -270,8 +271,15 @@ Singleton {
     // paleta de Prefs → BAR, por secciones: sistema, red, apps, indicadores. Wifi, bluetooth, temp, net, disk, vpn, clean, steam y discord
     // no están: viven dentro de los grupos conn, sys y apps (se sueltan con barSplit). mode se fue a battery (rueda sobre la batería)
     readonly property var bars: ["sys", "battery", "power", "sound", "layout", "conn", "apps", "notes", "claude", "privacy", "cat"]
+    // apps con cierre propio y varios clientes; el resto se fijan por id de .desktop (bar/AppState)
+    readonly property var appPresets: ({
+        steam: { name: "steam", glyph: "\u{F04D3}", ids: ["steam", "com.valvesoftware.Steam"], match: /^steam$/, command: ["steam"], procs: ["steam"],
+                 quitCommand: ["sh", "-c", "pgrep -x steam >/dev/null && exec steam -shutdown"] },
+        discord: { name: "discord", glyph: "\u{F066F}", ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"],
+                   match: /^(discord|vesktop|equibop|legcord|armcord)$/i, command: ["discord"], procs: ["Discord", "discord", "vesktop", "equibop", "legcord", "armcord"] }
+    })
     // grupos → piezas sueltas que enseñan cuando el grupo está en barSplit
-    readonly property var barMembers: ({ sys: ["temp", "net", "disk", "vpn", "clean"], apps: ["steam", "discord"], conn: ["wifi", "bluetooth"] })
+    readonly property var barMembers: ({ sys: ["temp", "net", "disk", "vpn", "clean"], conn: ["wifi", "bluetooth"] }) // apps: sus piezas son barApps (Bar.barParts)
 
     // ---- вид всего, что вне шелла. Зовёт только shell.qml: на старте, при смене темы и цвета ----
     // hypr наследует demonshot: монитор, ввод, простой, ночник и движение ставит его же Rules (shell.qml), анимации — из
