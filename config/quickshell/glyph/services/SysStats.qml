@@ -12,6 +12,7 @@ Singleton {
     property bool detailed: false
     property bool perf: false
     property bool cat: false
+    property bool bar: false      // módulos temp/net/disk/clean en la barra (bar/Bar.qml): mismo muestreo que detailed, pero sin procesos
 
     property real cpu: 0          // 0…1
     property var cores: []        // 0…1 по ядрам
@@ -119,14 +120,15 @@ for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && { echo 
         }
     }
 
-    // диски меняются медленно — раз на открытие
+    // диски меняются медленно — раз на открытие; барный модуль — раз в минуту
     onDetailedChanged: if (detailed) df.running = true
+    Timer { running: root.bar; interval: 60000; repeat: true; triggeredOnStart: true; onTriggered: df.running = true }
     // старт: первый срез cpu, чтобы при первом открытии разница была не с нуля
     Component.onCompleted: sample()
 
     Timer {
         interval: 2000
-        running: root.detailed || root.cat
+        running: root.detailed || root.cat || root.bar
         repeat: true
         triggeredOnStart: true
         onTriggered: root.sample()
@@ -159,7 +161,7 @@ for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && { echo 
         root.cache = kv.Cached;
 
         root.uptime = parseFloat(root.read(up));
-        if (!root.detailed) return;
+        if (!root.detailed && !root.bar) return;
 
         root.load = root.read(loadavg).split(" ").slice(0, 3).join(" ");
         root.cpuTemp = root.num(cpuTempF) / 1000;
@@ -185,7 +187,7 @@ for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && { echo 
             root.prevNet = [[f[0], f[8]], now];
         }
 
-        if (root.perf) top();
+        if (root.perf && root.detailed) top();
     }
 
     // частота и процессы — только Performance; открыли вкладку — сразу, не ждать тика
@@ -196,6 +198,10 @@ for c in /sys/class/drm/card*/device; do [ -e "$c/gpu_busy_percent" ] && { echo 
         ps.running = true;
     }
 
+    // коротко для бара: 1.2M, 340K
+    function short(b) {
+        return b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + "M" : Math.round(b / 1024) + "K";
+    }
     function rate(b) {
         return b > 1048576 ? (b / 1048576).toFixed(1) + " mb/s" : Math.round(b / 1024) + " kb/s";
     }

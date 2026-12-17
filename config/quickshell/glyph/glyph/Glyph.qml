@@ -79,7 +79,7 @@ Scope {
         noteT.restart();
         const key = String(++root.seq);
         if (ref) root.refs[key] = ref;
-        stack.insert(0, Object.assign({ key, app: "", summary: "", body: "", icon: "", glyph: "", crit: false, leaving: false }, c));
+        stack.insert(0, Object.assign({ key, app: "", summary: "", body: "", icon: "", glyph: "", action: "", crit: false, leaving: false }, c));
         // больше most — старейшая из живых уходит
         let live = 0;
         for (let i = 0; i < stack.count; i++) if (!stack.get(i).leaving && ++live > root.most) stack.setProperty(i, "leaving", true);
@@ -88,7 +88,9 @@ Scope {
         target: Notes
         function onArrived(n) {
             root.push({ app: n.appName || "app", summary: n.summary ?? "", body: n.body ?? "", icon: n.appIcon ?? "",
-                        crit: n.urgency === NotificationUrgency.Critical }, n);
+                        crit: n.urgency === NotificationUrgency.Critical,
+                        // texto del botón: acción "default" o la única que haya (el clic en la tarjeta la invoca igual)
+                        action: (n.actions.find(a => a.identifier === "default") ?? (n.actions.length === 1 ? n.actions[0] : null))?.text ?? "" }, n);
         }
     }
 
@@ -224,6 +226,7 @@ Scope {
                         required property string body
                         required property string icon
                         required property string glyph
+                        required property string action
                         required property bool crit
                         required property bool leaving
 
@@ -293,7 +296,7 @@ Scope {
                                 }
                                 Column {
                                     id: txt
-                                    anchors { left: ic.right; leftMargin: 16; right: dot.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                                    anchors { left: ic.right; leftMargin: 16; right: btn.visible ? btn.left : dot.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
                                     Lb { width: parent.width; elide: Text.ElideRight; text: `${c.app} · now` }
                                     Text {
                                         width: parent.width
@@ -317,7 +320,18 @@ Scope {
                                     }
                                 }
                                 // красная точка — только у самой новой: красное на экране одно
-                                Rectangle { id: dot; visible: c.index === 0; anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter } width: 12; height: 12; radius: 6; color: Theme.accent }
+                                // botón de la acción (p. ej. «Limpiar caché»): pastilla blanca; pulsarla o la tarjeta entera la invoca
+                                Rectangle {
+                                    id: btn
+                                    visible: c.action !== ""
+                                    anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+                                    width: btnLb.implicitWidth + 28
+                                    height: 34
+                                    radius: Theme.corner(17)
+                                    color: Theme.fg
+                                    Lb { id: btnLb; anchors.centerIn: parent; text: c.action; color: Theme.ink; px: 11 }
+                                }
+                                Rectangle { id: dot; visible: c.index === 0 && c.action === ""; anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter } width: 12; height: 12; radius: 6; color: Theme.accent }
                             }
 
                             // клик — действие по умолчанию; плашка уходит, в истории остаётся. Уведомление могли уже закрыть —

@@ -34,6 +34,7 @@ ShellRoot {
         onPowerRequested: power.open()
         onSettingsRequested: prefs.open()
         onPortalRequested: vpn.requestSignIn()
+        onShotRequested: shot.open()
     }
     Power { id: power }
     Prefs { id: prefs; onWallRequested: walls.open() }

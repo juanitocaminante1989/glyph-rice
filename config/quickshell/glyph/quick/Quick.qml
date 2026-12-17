@@ -17,6 +17,7 @@ PanelWindow {
     signal powerRequested
     signal settingsRequested
     signal portalRequested
+    signal shotRequested
 
     property bool open: false
     // peeked — открыта наведением на правый край (Hot): клавиатуру не забирает, курсор ушёл с панели — закрывается сама
@@ -36,6 +37,9 @@ PanelWindow {
     // курсор 500мс вне панели и полосы Hot — закрываем. seen: Hyprland не отдаёт курсор свежей поверхности, пока мышь не сдвинется —
     // до первого движения неизвестно, где он, и панель ждёт (иначе у неподвижного курсора открывалась и тут же закрывалась)
     Timer { interval: 500; running: root.open && root.peeked && seen.hovered && !keep.hovered && !edge.hovered; onTriggered: root.close() }
+
+    // Shot congela la pantalla con grim: esperar a que el panel termine de irse para que no salga en la captura
+    Timer { id: shotT; interval: Theme.t + 150; onTriggered: root.shotRequested() }
 
     property real t: open ? 1 : 0
     Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
@@ -238,6 +242,8 @@ PanelWindow {
                         Tile { icon: "\u{F044A}"; name: "record"; on: Sys.rec; picked: root.pick === "rec"; onClicked: { root.close(); Sys.toggleRec(); } onMenu: root.pick = picked ? "" : "rec" }
                         Tile { icon: "\u{F0483}"; name: "vpn"; on: Sys.vpn; onClicked: Sys.toggleVpn() }
                         Tile { icon: "\u{F050E}"; name: "dark"; on: !Theme.light; onClicked: Theme.setLight(!Theme.light) }
+                        // captura: cierra el panel y, cuando ya no se ve, abre Shot (que congela la pantalla)
+                        Tile { icon: "\u{F0100}"; name: "shot"; onClicked: { root.close(); shotT.restart(); } }
                     }
 
                     Rec { width: parent.width; visible: root.pick === "rec"; onTouched: root.pin(); onStart: { root.close(); Sys.toggleRec(); } }

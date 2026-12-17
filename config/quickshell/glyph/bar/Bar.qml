@@ -184,7 +184,7 @@ PanelWindow {
                     Loader {
                         id: part
                         required property string modelData
-                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy"].includes(modelData)
+                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps"].includes(modelData)
                         sourceComponent: root.parts[modelData] ?? null
                         visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched) && (part.item?.installed ?? true)
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
@@ -194,7 +194,7 @@ PanelWindow {
             }
         }
     }
-    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC })
+    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC, temp: tempC, net: netC, disk: diskC, vpn: vpnC, clean: cleanC, sys: sysC, apps: appsC, conn: connC })
     // privacy: a red pill while something listens, films or captures the screen (services/Privacy; glyph's own recording
     // too). Icons only; hovered on a top bar it opens up to say which apps
     readonly property var watchers: [["\u{F036C}", Privacy.mic], ["\u{F0100}", Privacy.camera],
@@ -255,6 +255,120 @@ PanelWindow {
         }
     }
     Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") }
+    Binding { target: SysStats; property: "bar"; value: ["temp", "net", "disk", "clean", "sys"].some(k => Theme.state.bar.includes(k)) }
+
+    // ---- módulos de sistema, mismo estilo que claude: glifo + cifras Space Mono. Rojo cuando algo se calienta o se llena ----
+    // sys: grupo compacto (temperatura + aviso) que reúne temp, red, disco, vpn y limpieza en una tarjeta al pasar el ratón
+    property bool sysBarHot: false
+    property point sysAt
+    readonly property real diskUsed: SysStats.disks[0]?.used ?? 0
+    readonly property bool sysWarn: Math.max(SysStats.cpuTemp, SysStats.gpuTemp) >= 85 || diskUsed >= 0.85
+    property bool vpnInstalled: false
+    Process {
+        running: true
+        command: ["sh", "-c", "command -v clash-verge >/dev/null 2>&1"]
+        onExited: code => root.vpnInstalled = code === 0
+    }
+    Component {
+        id: sysC
+        Pile {
+            id: sg
+            spacing: root.vert ? 4 : 8
+            Icon { text: "\u{F061A}"; color: root.sysWarn ? Theme.red : Theme.fg; font.pixelSize: 17 }
+            Lb { text: Math.round(SysStats.cpuTemp) + "°"; color: root.sysWarn ? Theme.red : Theme.fg; px: 10 }
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.sysBarHot = hovered; root.sysAt = sg.mapToItem(pill, sg.width, sg.height); } Component.onDestruction: root.sysBarHot = false }
+        }
+    }
+    // apps: un icono para steam y discord (visible si hay alguno instalado); tarjeta con una fila por programa
+    property bool appsBarHot: false
+    property point appsAt
+    Component {
+        id: appsC
+        Icon {
+            id: ap
+            readonly property bool installed: root.appList.length > 0
+            text: "\u{F003B}"
+            color: root.appList.some(a => a.shown) ? Theme.fg : root.appList.some(a => a.alive) ? Theme.grey : Theme.mute
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.appsBarHot = hovered; root.appsAt = ap.mapToItem(pill, ap.width, ap.height); } Component.onDestruction: root.appsBarHot = false }
+        }
+    }
+    // conn: wifi y bluetooth juntos y pegados; clic — ajustes rápidos
+    property bool connBarHot: false
+    property point connAt
+    Component {
+        id: connC
+        Pile {
+            id: cn
+            spacing: root.vert ? 6 : 10
+            Loader { sourceComponent: wifiC }
+            Loader { sourceComponent: btC }
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.connBarHot = hovered; root.connAt = cn.mapToItem(pill, cn.width, cn.height); } Component.onDestruction: root.connBarHot = false }
+        }
+    }
+    // temp: CPU (y GPU, si hay). Rojo desde 85 °C
+    Component {
+        id: tempC
+        Pile {
+            id: tp
+            spacing: root.vert ? 4 : 8
+            readonly property bool hot: Math.max(SysStats.cpuTemp, SysStats.gpuTemp) >= 85
+            Icon { text: "\u{F050F}"; color: tp.hot ? Theme.red : Theme.fg; font.pixelSize: 17 }
+            Lb { text: Math.round(SysStats.cpuTemp) + "°"; color: tp.hot ? Theme.red : Theme.fg; px: 10 }
+            Lb { visible: SysStats.gpuType !== "" && !root.vert; text: "·"; px: 10 }
+            Lb { visible: SysStats.gpuType !== ""; text: Math.round(SysStats.gpuTemp) + "°"; color: tp.hot ? Theme.red : Theme.fg; px: 10 }
+        }
+    }
+    // net: bajada y subida por segundo (interfaz de la ruta por defecto)
+    Component {
+        id: netC
+        Pile {
+            spacing: root.vert ? 2 : 6
+            Icon { text: "\u{F0045}"; font.pixelSize: 13; color: SysStats.rx > 1024 ? Theme.fg : Theme.grey }
+            Lb { text: SysStats.short(SysStats.rx); color: SysStats.rx > 1024 ? Theme.fg : Theme.grey; px: 10 }
+            Icon { text: "\u{F005D}"; font.pixelSize: 13; color: SysStats.tx > 1024 ? Theme.fg : Theme.grey }
+            Lb { text: SysStats.short(SysStats.tx); color: SysStats.tx > 1024 ? Theme.fg : Theme.grey; px: 10 }
+        }
+    }
+    // disk: uso de /. Rojo desde 85 % (el mismo umbral que el aviso disk-alert)
+    Component {
+        id: diskC
+        Pile {
+            id: dk
+            spacing: root.vert ? 4 : 8
+            readonly property real used: SysStats.disks[0]?.used ?? 0
+            readonly property bool full: used >= 0.85
+            Icon { text: "\u{F02CA}"; color: dk.full ? Theme.red : Theme.fg; font.pixelSize: 17 }
+            Lb { text: Math.round(dk.used * 100) + "%"; color: dk.full ? Theme.red : Theme.fg; px: 10 }
+        }
+    }
+    // vpn: Clash Verge (Sys.vpn). Clic — enciende o apaga; gris apagada. Sin clash-verge no hay icono
+    Component {
+        id: vpnC
+        Icon {
+            id: vp
+            property bool installed: false
+            text: "\u{F0582}"
+            color: Sys.vpn ? Theme.fg : Theme.grey
+            Process {
+                running: true
+                command: ["sh", "-c", "command -v clash-verge >/dev/null 2>&1"]
+                onExited: code => vp.installed = code === 0
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: Sys.toggleVpn() }
+        }
+    }
+    // clean: escoba que lanza ~/.local/bin/clean-cache (pide contraseña por polkit y avisa de lo liberado). Roja si / pasa del 85 %
+    Component {
+        id: cleanC
+        Icon {
+            readonly property bool full: (SysStats.disks[0]?.used ?? 0) >= 0.85
+            text: "\u{F00E2}"
+            color: full ? Theme.red : cln.hovered ? Theme.fg : Theme.grey
+            HoverHandler { id: cln; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/clean-cache"]) }
+        }
+    }
     // сеть: две дуги и точка, концы круглые, как у батареи; выключен — косая черта
     Component {
         id: wifiC
@@ -571,6 +685,102 @@ PanelWindow {
                     width: parent.width - 52
                 }
             }
+        }
+    }
+
+    // ---- tarjetas de grupo (bar/Card): sys, apps y conn ----
+    Card {
+        id: sysPop
+        host: pill
+        vert: root.vert
+        barHot: root.sysBarHot
+        at: root.sysAt
+        Row {
+            spacing: 34
+            Column { spacing: 4; Lb { text: "cpu" } Num { text: Math.round(SysStats.cpuTemp) + "°"; font.pixelSize: 40 } }
+            Column { visible: SysStats.gpuType !== ""; spacing: 4; Lb { text: "gpu" } Num { text: Math.round(SysStats.gpuTemp) + "°"; font.pixelSize: 40 } }
+            Column {
+                spacing: 4
+                Lb { text: "network" }
+                Lb { text: "↓ " + SysStats.short(SysStats.rx); color: Theme.fg; px: 12 }
+                Lb { text: "↑ " + SysStats.short(SysStats.tx); color: Theme.fg; px: 12 }
+            }
+        }
+        Column {
+            width: parent.width
+            spacing: 8
+            Lb { text: `disk · ${Math.round(root.diskUsed * 100)}% used`; color: root.diskUsed >= 0.85 ? Theme.red : Theme.grey }
+            Seg { width: parent.width; height: 6; n: 24; f: root.diskUsed; on: root.diskUsed >= 0.85 ? Theme.red : Theme.fg }
+        }
+        Row {
+            spacing: 10
+            Chip { visible: root.vpnInstalled; text: Sys.vpn ? "vpn on" : "vpn off"; on: Sys.vpn; onTapped: Sys.toggleVpn() }
+            Chip { text: "clean cache"; warn: root.diskUsed >= 0.85; onTapped: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/clean-cache"]) }
+        }
+    }
+
+    // apps: steam y discord. Fila por programa: estado, clic — mostrar/abrir, quit — cerrar
+    AppState { id: steamS; name: "steam"; match: /^steam$/; ids: ["steam", "com.valvesoftware.Steam"]; procs: ["steam"]; quitCommand: ["sh", "-c", "pgrep -x steam >/dev/null && exec steam -shutdown"]; command: ["steam"]; glyph: "\u{F04D3}" }
+    AppState { id: discordS; name: "discord"; match: /^(discord|vesktop|equibop|legcord|armcord)$/i; ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"]; procs: ["Discord", "discord", "vesktop", "equibop", "legcord", "armcord"]; command: ["discord"]; glyph: "\u{F066F}" }
+    readonly property var appList: [steamS, discordS].filter(a => a.installed)
+    Card {
+        id: appsPop
+        host: pill
+        vert: root.vert
+        barHot: root.appsBarHot
+        at: root.appsAt
+        cw: 320
+        onOpenedChanged: if (opened) root.appList.forEach(a => a.refresh())
+        Repeater {
+            model: root.appList
+            Rectangle {
+                id: ar
+                required property var modelData
+                width: parent.width
+                height: 48
+                radius: Theme.corner(24)
+                color: arH.hovered ? Theme.s3 : Theme.tile("bar")
+                Icon { x: 16; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.glyph; color: ar.modelData.shown ? Theme.fg : ar.modelData.alive ? Theme.grey : Theme.mute }
+                Lb { x: 50; anchors.verticalCenter: parent.verticalCenter; text: ar.modelData.name; color: Theme.fg; px: 11 }
+                Lb { anchors { right: parent.right; rightMargin: ar.modelData.alive ? 66 : 16; verticalCenter: parent.verticalCenter } text: ar.modelData.state; px: 10 }
+                Lb { visible: ar.modelData.alive; anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } text: "quit"; color: Theme.red; px: 10
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: ar.modelData.quit() } }
+                HoverHandler { id: arH; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: ar.modelData.open() }
+            }
+        }
+    }
+
+    // conn: wifi y bluetooth. Fila por radio: red o dispositivo y un interruptor
+    Card {
+        id: connPop
+        host: pill
+        vert: root.vert
+        barHot: root.connBarHot
+        at: root.connAt
+        cw: 360
+        Rectangle {
+            width: parent.width; height: 56; radius: Theme.corner(28); color: Theme.tile("bar")
+            Icon { x: 18; anchors.verticalCenter: parent.verticalCenter; text: "\u{F05A9}"; color: Networking.wifiEnabled ? Theme.fg : Theme.grey }
+            Column {
+                x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54 - 90
+                Lb { text: "wifi"; px: 10 }
+                Lb { width: parent.width; elide: Text.ElideRight; text: !Networking.wifiEnabled ? "off" : (root.wifi?.networks.values.find(n => n.connected)?.name ?? "no network"); color: Theme.fg; px: 11 }
+            }
+            Chip { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } small: true; text: Networking.wifiEnabled ? "on" : "off"; on: Networking.wifiEnabled; onTapped: Networking.wifiEnabled = !Networking.wifiEnabled }
+        }
+        Rectangle {
+            readonly property var dev: Bluetooth.devices.values.find(d => d.connected) ?? null
+            readonly property bool en: Bluetooth.defaultAdapter?.enabled ?? false
+            width: parent.width; height: 56; radius: Theme.corner(28); color: Theme.tile("bar")
+            Icon { x: 18; anchors.verticalCenter: parent.verticalCenter; text: "\u{F00AF}"; color: parent.en ? Theme.fg : Theme.grey }
+            Column {
+                x: 54; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 54 - 90
+                Lb { text: "bluetooth"; px: 10 }
+                Lb { width: parent.width; elide: Text.ElideRight; text: !parent.parent.en ? "off" : (parent.parent.dev ? (parent.parent.dev.deviceName || parent.parent.dev.name) : "no device"); color: Theme.fg; px: 11 }
+            }
+            Chip { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } small: true; text: parent.en ? "on" : "off"; on: parent.en; onTapped: if (Bluetooth.defaultAdapter) Bluetooth.defaultAdapter.enabled = !Bluetooth.defaultAdapter.enabled }
         }
     }
 }

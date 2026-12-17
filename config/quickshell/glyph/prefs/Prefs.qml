@@ -32,7 +32,8 @@ PanelWindow {
         battery: "\u{F0079}", health: "\u{F1211}", buds: "\u{F02CB}", player: "\u{F040A}", system: "\u{F0128}", cat: "\u{F011B}", cava: "\u{F0EA2}",
         clock: "\u{F0150}", perf: "\u{F04C5}", net: "\u{F05A9}", media: "\u{F075A}",
         layout: "\u{F030C}", wifi: "\u{F05A9}", bluetooth: "\u{F00AF}", sound: "\u{F057E}", notes: "\u{F009A}",
-        mode: "\u{F04C5}", power: "\u{F0425}", claude: "\u{F09D1}", steam: "\u{F04D3}", discord: "\u{F066F}", privacy: "\u{F0208}"
+        mode: "\u{F04C5}", power: "\u{F0425}", claude: "\u{F09D1}", steam: "\u{F04D3}", discord: "\u{F066F}", privacy: "\u{F0208}",
+        temp: "\u{F050F}", net: "\u{F0A9D}", vpn: "\u{F0582}", clean: "\u{F00E2}", sys: "\u{F061A}", apps: "\u{F003B}", conn: "\u{F05A9}"
     })
     // круглые виджеты дома, остальные — квадрат 40. ponytail: ram/gpu/disk/battery — догадка (кольца); решит Home — поправить
     // виджеты дома на выбор: health — износ батареи, без батареи (Battery.dir пуст) он бессмыслен
