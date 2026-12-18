@@ -80,6 +80,14 @@ Singleton {
             property int dpmsAfter: 5
             property int sleepAfter: 10
             property bool hibernate: true // suspend-then-hibernate
+            // Idle по режимам питания. lockAfter/dpmsAfter/sleepAfter — balanced; у saver (и ultra) и performance свои,
+            // -1 — «как у balanced», пока не тронуты
+            property int saverLock: -1
+            property int saverDpms: -1
+            property int saverSleep: -1
+            property int perfLock: -1
+            property int perfDpms: -1
+            property int perfSleep: -1
             // System
             property bool roman: true
             // Notices. Тишина (её же ставят обереги): обычные уведомления не показываются, критические — всегда
@@ -268,9 +276,23 @@ Singleton {
     // чтобы перезагрузка шелла не сбрасывала счётчик простоя. inhibit_sleep = 3 — сон ждёт, пока лок встанет (сам hypridle
     // так ждёт только hyprlock): иначе лок засыпает недоподнятым, а на пробуждении мониторы моргают — монитор, пропавший
     // в первые ~0.5 с жизни лока, роняет qs (#5)
+    // профили питания: 0 saver (в нём и ultra) · 1 balanced · 2 performance → ключи store для lock / screen off / sleep
+    readonly property var idleKeys: [["saverLock", "saverDpms", "saverSleep"], ["lockAfter", "dpmsAfter", "sleepAfter"], ["perfLock", "perfDpms", "perfSleep"]]
+    // минуты профиля p для строки i (0 lock · 1 screen off · 2 sleep); не заданные — как у balanced
+    function idleMin(p, i) {
+        const v = store[idleKeys[p][i]];
+        return v < 0 ? store[idleKeys[1][i]] : v;
+    }
+    function setIdleMin(p, i, v) { store[idleKeys[p][i]] = v; }
+    // сменился профиль (из Settings, бара или powerprofilesctl) — hypridle с его временами
+    Connections {
+        target: PowerProfiles
+        function onProfileChanged() { if (root.idleDone) root.idle(); }
+    }
     function idle() {
         idleDone = true;
-        const s = store, dpms = a => `hyprctl dispatch 'hl.dsp.dpms({action = "${a}"})'`;
+        const p = PowerProfiles.profile;
+        const s = { lockAfter: idleMin(p, 0), dpmsAfter: idleMin(p, 1), sleepAfter: idleMin(p, 2) }, dpms = a => `hyprctl dispatch 'hl.dsp.dpms({action = "${a}"})'`;
         const at = (min, on, back) => min ? `\nlistener {\n    timeout = ${min * 60}\n    on-timeout = ${on}${back ? `\n    on-resume = ${back}` : ""}\n}\n` : "";
         const conf = "# demonshot: written by Rules.idle() from rules.json, do not edit by hand\n"
             + "general {\n    lock_cmd = ~/.config/quickshell/rice/rice lock\n    inhibit_sleep = 3\n"
