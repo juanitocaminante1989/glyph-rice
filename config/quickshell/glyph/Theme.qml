@@ -37,7 +37,7 @@ Singleton {
     readonly property color scrim: fade(bg, light ? 0.8 : 0.74)
 
     readonly property string dot: "Doto"                   // цифры и короткие слова, не мельче 26px
-    readonly property string ui: "Space Grotesk"
+    readonly property string ui: "Ndot 55"
     readonly property string mono: "Space Mono"            // метки капсом
     readonly property string nf: "JetBrainsMono Nerd Font" // иконки
 
@@ -314,7 +314,7 @@ Singleton {
 
         const termAlpha = termGlass ? Math.max(0.22, Math.min(0.92, glassFillAlpha(st.glassAlpha, Rules.blurOn) + (light ? 0.14 : 0.08))).toFixed(2) : "1";
         kitty.setText("# glyph: written by Theme.apply(), do not edit by hand\n" + [
-            ["font_family", "Space Mono"], ["window_padding_width", "26 30"], ["cursor_trail", "0"],
+            ["font_family", "Noto Sans Mono"], ["window_padding_width", "26 30"], ["cursor_trail", "0"],
             ["dynamic_background_opacity", "yes"], ["background_opacity", termAlpha],
             ["foreground", fg], ["background", s1], ["cursor", fg], ["cursor_text_color", s1],
             ["selection_foreground", fg], ["selection_background", s3], ["url_color", grey],
