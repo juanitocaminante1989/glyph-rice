@@ -270,7 +270,7 @@ Singleton {
     // трей бара
     // paleta de Prefs → BAR, por secciones: sistema, red, apps, indicadores. Wifi, bluetooth, temp, net, disk, vpn, clean, steam y discord
     // no están: viven dentro de los grupos conn, sys y apps (se sueltan con barSplit). mode se fue a battery (rueda sobre la batería)
-    readonly property var bars: ["sys", "battery", "power", "sound", "layout", "conn", "apps", "notes", "claude", "privacy", "cat"]
+    readonly property var bars: ["sys", "battery", "power", "sound", "layout", "conn", "apps", "notes", "claude", "privacy", "sec", "git", "cat"]
     // apps con cierre propio y varios clientes; el resto se fijan por id de .desktop (bar/AppState)
     readonly property var appPresets: ({
         steam: { name: "steam", glyph: "\u{F04D3}", ids: ["steam", "com.valvesoftware.Steam"], match: /^steam$/, command: ["steam"], procs: ["steam"],

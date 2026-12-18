@@ -184,7 +184,7 @@ PanelWindow {
                     Loader {
                         id: part
                         required property string modelData
-                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps"].includes(modelData) && !modelData.startsWith("app:")
+                        readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps", "sec", "git"].includes(modelData) && !modelData.startsWith("app:")
                         sourceComponent: modelData.startsWith("app:") ? appC : (root.parts[modelData] ?? null)
                         onLoaded: if (item && item.appKey !== undefined) item.appKey = modelData.slice(4)
                         visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched) && (part.item?.installed ?? true)
@@ -197,7 +197,7 @@ PanelWindow {
     }
     // piezas del tray tras abrir los grupos de Theme.state.barSplit en sus miembros
     readonly property var barParts: [].concat(...Array.from(Theme.state.bar).map(k => !Array.from(Theme.state.barSplit ?? []).includes(k) ? [k] : k === "apps" ? Array.from(Theme.state.barApps ?? []).map(a => "app:" + a) : (Theme.barMembers[k] ?? [k])))
-    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC, temp: tempC, net: netC, disk: diskC, vpn: vpnC, clean: cleanC, sys: sysC, apps: appsC, conn: connC })
+    readonly property var parts: ({ layout: layoutC, wifi: wifiC, bluetooth: btC, sound: soundC, notes: notesC, battery: batC, mode: modeC, power: powerC, cat: catC, claude: claudeC, steam: steamC, discord: discordC, privacy: privacyC, temp: tempC, net: netC, disk: diskC, vpn: vpnC, clean: cleanC, sys: sysC, apps: appsC, conn: connC, sec: secC, git: gitC })
     // privacy: a red pill while something listens, films or captures the screen (services/Privacy; glyph's own recording
     // too). Icons only; hovered on a top bar it opens up to say which apps
     readonly property var watchers: [["\u{F036C}", Privacy.mic], ["\u{F0100}", Privacy.camera],
@@ -280,6 +280,40 @@ PanelWindow {
             Icon { text: "\u{F061A}"; color: root.sysWarn ? Theme.red : Theme.fg; font.pixelSize: 17 }
             Lb { text: Math.round(SysStats.cpuTemp) + "°"; color: root.sysWarn ? Theme.red : Theme.fg; px: 10 }
             HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.sysBarHot = hovered; root.sysAt = sg.mapToItem(pill, sg.width, sg.height); } Component.onDestruction: root.sysBarHot = false }
+        }
+    }
+    // sec: escudo + nº de puertos expuestos a la red (services/Security). Rojo sin firewall o con un puerto nuevo sin revisar.
+    // Tarjeta: estado del sistema, puertos en escucha y conexiones por proceso
+    property bool secBarHot: false
+    property point secAt
+    Binding { target: Security; property: "watch"; value: root.barParts.includes("sec") }
+    Binding { target: Security; property: "active"; value: secPop.opened }
+    Component {
+        id: secC
+        Pile {
+            id: sc
+            spacing: root.vert ? 4 : 8
+            Icon { text: "\u{F0498}"; color: Security.warn ? Theme.red : Theme.fg; font.pixelSize: 17 }
+            Lb { text: String(Security.exposedCount); color: Security.warn ? Theme.red : Theme.grey; px: 10 }
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.secBarHot = hovered; root.secAt = sc.mapToItem(pill, sc.width, sc.height); } Component.onDestruction: root.secBarHot = false }
+        }
+    }
+    // git: rama y cambios del repo de la ventana con foco (services/Dev). Gris limpio, blanco con cambios, apagado sin repo
+    property bool gitBarHot: false
+    property point gitAt
+    Binding { target: Dev; property: "watch"; value: root.barParts.includes("git") }
+    Binding { target: Dev; property: "active"; value: gitPop.opened }
+    Component {
+        id: gitC
+        Pile {
+            id: gt
+            spacing: root.vert ? 4 : 8
+            readonly property bool installed: Dev.repo !== ""   // sin repo en la ventana con foco, la pieza no se ve
+            readonly property color ink: !Dev.repo ? Theme.mute : Dev.conflicts ? Theme.red : Dev.dirty ? Theme.fg : Theme.grey
+            Icon { text: "\u{F062C}"; color: gt.ink; font.pixelSize: 17 }
+            Lb { visible: !root.vert && Dev.repo !== ""; width: Math.min(implicitWidth, 96); elide: Text.ElideRight; text: Dev.branch; color: gt.ink; px: 10 }
+            Lb { visible: Dev.dirty; text: String(Dev.changes); color: gt.ink; px: 10 }
+            HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.gitBarHot = hovered; root.gitAt = gt.mapToItem(pill, gt.width, gt.height); } Component.onDestruction: root.gitBarHot = false }
         }
     }
     // apps: un icono para steam y discord (visible si hay alguno instalado); tarjeta con una fila por programa
@@ -855,6 +889,121 @@ PanelWindow {
             spacing: 10
             Chip { visible: root.vpnInstalled; text: Sys.vpn ? "vpn on" : "vpn off"; on: Sys.vpn; onTapped: Sys.toggleVpn() }
             Chip { text: "clean cache"; warn: root.diskUsed >= 0.85; onTapped: Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/clean-cache"]) }
+        }
+    }
+
+    // sec: seguridad. Filas de estado, puertos en escucha (los abiertos a la red primero) y quién tiene conexiones
+    readonly property var secRows: [
+        { k: "firewall", v: Security.fw === "" ? "…" : Security.fw === "none" ? "off" : Security.fw, bad: Security.checked && Security.fw === "none" },
+        { k: "apparmor / selinux", v: !Security.checked ? "…" : Security.apparmor ? "on" : "off", bad: Security.checked && !Security.apparmor },
+        { k: "fail2ban", v: Security.f2b === "na" ? "not installed" : Security.f2b, bad: Security.f2b === "off" },
+        { k: "disk encryption", v: !Security.checked ? "…" : Security.crypt ? "luks" : "none", bad: Security.checked && !Security.crypt },
+        { k: "updates", v: Security.updBusy ? "checking…" : Security.upd < 0 ? "n/a" : Security.upd + " pending", bad: false },
+        { k: "vulnerable pkgs", v: Security.vuln < 0 ? "no arch-audit" : String(Security.vuln), bad: Security.vuln > 0 }
+    ]
+    Card {
+        id: secPop
+        host: pill
+        vert: root.vert
+        barHot: root.secBarHot
+        at: root.secAt
+        cw: 420
+        Lb { text: Security.warn ? "security · needs attention" : "security"; color: Security.warn ? Theme.red : Theme.grey }
+        Column {
+            width: parent.width
+            spacing: 6
+            Repeater {
+                model: root.secRows
+                Item {
+                    required property var modelData
+                    width: parent.width
+                    height: 22
+                    Lb { text: modelData.k; px: 10 }
+                    Lb { anchors.right: parent.right; text: modelData.v; color: modelData.bad ? Theme.red : Theme.fg; px: 10 }
+                }
+            }
+        }
+        Column {
+            width: parent.width
+            spacing: 6
+            Lb { text: `listening · ${Security.exposedCount} open to network` }
+            Repeater {
+                model: Security.listen.slice(0, 8)
+                Item {
+                    required property var modelData
+                    width: parent.width
+                    height: 22
+                    Lb { text: `${modelData.port} ${modelData.proto}`; color: modelData.exposed ? Theme.fg : Theme.grey; px: 10 }
+                    Lb { x: 110; width: parent.width - 110 - 70; elide: Text.ElideRight; text: modelData.proc; color: modelData.exposed ? Theme.fg : Theme.grey; px: 10 }
+                    Lb { anchors.right: parent.right; text: modelData.exposed ? "open" : "local"; color: modelData.exposed ? Theme.fg : Theme.mute; px: 10 }
+                }
+            }
+            Lb { visible: Security.listen.length > 8; text: `+ ${Security.listen.length - 8} more`; px: 9; color: Theme.mute }
+        }
+        Column {
+            visible: Security.conns.length > 0
+            width: parent.width
+            spacing: 6
+            Lb { text: "connections" }
+            Repeater {
+                model: Security.conns.slice(0, 4)
+                Item {
+                    required property var modelData
+                    width: parent.width
+                    height: 22
+                    Lb { width: parent.width - 50; elide: Text.ElideRight; text: modelData.proc; color: Theme.fg; px: 10 }
+                    Lb { anchors.right: parent.right; text: String(modelData.n); px: 10 }
+                }
+            }
+        }
+        Row {
+            spacing: 10
+            Chip { text: Security.scanning ? "scanning…" : "scan now"; on: Security.scanning; onTapped: Security.refresh() }
+            Chip { text: Security.updBusy ? "checking…" : "check updates"; on: Security.updBusy; onTapped: Security.updates() }
+        }
+        Lb { text: "last scan " + Qt.formatTime(new Date(Security.scanAt), "HH:mm:ss"); px: 9; color: Theme.mute }
+    }
+
+    // git: repo de la ventana con foco. Acciones: abrir en code-oss, terminal aquí, fetch
+    Card {
+        id: gitPop
+        host: pill
+        vert: root.vert
+        barHot: root.gitBarHot
+        at: root.gitAt
+        cw: 400
+        Lb { visible: Dev.repo === ""; text: "no git repo in the focused window"; px: 10 }
+        Column {
+            visible: Dev.repo !== ""
+            width: parent.width
+            spacing: 6
+            Lb { width: parent.width; elide: Text.ElideRight; text: Dev.name; color: Theme.fg; px: 14 }
+            Lb { width: parent.width; elide: Text.ElideRight; text: Dev.branch + (Dev.upstream ? ` → ${Dev.upstream}` : " · no upstream"); px: 10 }
+        }
+        Row {
+            visible: Dev.repo !== ""
+            spacing: 26
+            Column { spacing: 4; Lb { text: "ahead" } Num { text: String(Dev.ahead); font.pixelSize: 34 } }
+            Column { spacing: 4; Lb { text: "behind" } Num { text: String(Dev.behind); font.pixelSize: 34 } }
+            Column { spacing: 4; Lb { text: "staged" } Num { text: String(Dev.staged); font.pixelSize: 34 } }
+            Column { spacing: 4; Lb { text: "changed" } Num { text: String(Dev.modified + Dev.untracked); font.pixelSize: 34 } }
+        }
+        Column {
+            visible: Dev.repo !== ""
+            width: parent.width
+            spacing: 6
+            Lb { visible: Dev.conflicts > 0; text: `${Dev.conflicts} conflicts`; color: Theme.red; px: 10 }
+            Lb { visible: Dev.stash > 0; text: `${Dev.stash} stashed`; px: 10 }
+            Lb { width: parent.width; elide: Text.ElideRight; text: Dev.subject; color: Theme.fg; px: 10 }
+            Lb { text: Dev.when; px: 9; color: Theme.mute }
+            Lb { visible: Dev.ci !== ""; text: `ci · ${Dev.ciName} · ${Dev.ci === "ok" ? "passing" : Dev.ci === "fail" ? "failing" : Dev.ci === "run" ? "running" : "done"}`; color: Dev.ci === "fail" ? Theme.red : Theme.grey; px: 10 }
+        }
+        Row {
+            visible: Dev.repo !== ""
+            spacing: 10
+            Chip { text: "code-oss"; onTapped: Dev.open(Dev.repo) }
+            Chip { text: "terminal"; onTapped: Dev.terminal(Dev.repo) }
+            Chip { text: "fetch"; onTapped: Dev.fetch() }
         }
     }
 

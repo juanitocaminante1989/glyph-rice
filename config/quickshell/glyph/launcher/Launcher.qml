@@ -5,6 +5,7 @@ import Quickshell.Services.SystemTray
 import Quickshell.Wayland
 import qs
 import qs.components
+import qs.services
 
 // лаунчер: тап Super или Super+Space. Панель 860 по центру, экран гаснет до 74%. Поиск-пилюля с красной кареткой,
 // режимы чипами (Tab): apps / style / tray / calc. Без запроса — «recent» и все приложения сеткой по 6, справа алфавит.
@@ -18,7 +19,7 @@ PanelWindow {
 
     property int mode: 0
     property int sel: 0
-    readonly property var modes: ["apps", "style", "tray", "calc"]
+    readonly property var modes: ["apps", "style", "tray", "calc", "dev"]
     readonly property string query: input.text
     property var uses: ({}) // id приложения → сколько раз открыли
 
@@ -46,6 +47,12 @@ PanelWindow {
     readonly property var tray: !visible || mode !== 2 ? [] : SystemTray.items.values.map(i => ({
         name: i.tooltipTitle || i.title || i.id, src: i.icon, extra: i.id.toLowerCase(), tray: i,
         keep: i.onlyMenu, run: () => i.onlyMenu || i.activate()
+    }))
+
+    // dev: repos git de ~ (services/Dev), más recientes primero; Enter — abrir en code-oss
+    readonly property var devItems: !visible || mode !== 4 ? [] : Dev.repos.map(r => ({
+        id: "dev:" + r.path, name: r.name, src: icon("com.visualstudio.code.oss"), extra: r.path.toLowerCase().replace(Dev.home.toLowerCase(), "~"),
+        run: () => Dev.open(r.path)
     }))
 
     // подпоследовательность: начало слова и подряд — выше. hl — индексы совпавших букв
@@ -77,6 +84,7 @@ PanelWindow {
         let b;
         if (mode === 1) b = Theme.styles.map(x => ({ head: x.head, items: filter(x.items.map(it => Object.assign({ extra: "", keep: true }, it)), q) })).filter(x => x.items.length);
         else if (mode === 3) b = [];
+        else if (mode === 4) b = [{ head: "projects", sub: String(devItems.length), items: filter(devItems, q) }];
         else if (mode === 2) b = [{ head: "tray", sub: String(tray.length), items: filter(tray, q) }];
         else if (q) {
             const r = filter(apps, q);
@@ -147,7 +155,7 @@ PanelWindow {
         if (mode === 3 && query.trim()) calc.exec(["qalc", "-t", query]); // exec гасит прошлый расчёт
         else calcOut = "";
     }
-    onModeChanged: { sel = 0; flick.contentY = 0; menuOpen = false; if (mode === 3) queryChanged(); }
+    onModeChanged: { if (mode === 4) Dev.scan(false); sel = 0; flick.contentY = 0; menuOpen = false; if (mode === 3) queryChanged(); }
     // список сжался без нового запроса (приложение ушло из трея) — курсор за концом, cur пустой
     onFlatChanged: sel = Math.max(0, Math.min(sel, flat.length - 1))
 
@@ -218,15 +226,15 @@ PanelWindow {
                     Text {
                         visible: !input.text
                         x: 6
-                        text: ["Search apps", "Color from nothing, the wallpaper or a palette", "Apps running in the background", "2 + 2, 20 usd to eur…"][root.mode]
+                        text: ["Search apps", "Color from nothing, the wallpaper or a palette", "Apps running in the background", "2 + 2, 20 usd to eur…", "Git projects · ↵ opens in code-oss"][root.mode]
                         font: input.font
                         color: Theme.mute
                     }
                     Keys.onPressed: e => {
                         if (e.key === Qt.Key_Escape) root.close();
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.launch();
-                        else if (e.key === Qt.Key_Tab) root.mode = (root.mode + 1) % 4;
-                        else if (e.key === Qt.Key_Backtab) root.mode = (root.mode + 3) % 4;
+                        else if (e.key === Qt.Key_Tab) root.mode = (root.mode + 1) % root.modes.length;
+                        else if (e.key === Qt.Key_Backtab) root.mode = (root.mode + root.modes.length - 1) % root.modes.length;
                         else if (e.key === Qt.Key_Down) root.move(1, 0);
                         else if (e.key === Qt.Key_Up) root.move(-1, 0);
                         else if (e.key === Qt.Key_Right && (!input.text || input.cursorPosition === input.text.length) && root.flat.length) root.move(0, 1);
