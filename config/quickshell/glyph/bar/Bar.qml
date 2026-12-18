@@ -544,6 +544,8 @@ PanelWindow {
     property point popAt
     function peek(it) { if (!pop.visible) popAt = it.mapToItem(pill, it.width, it.height); }
     property bool powOpen: false
+    Binding { target: BatteryHistory; property: "liveOn"; value: root.powOpen && root.histRange === 0 }
+    property int histRange: 2   // gráfica de la tarjeta de batería: 0 en directo, 1 última hora, 2 últimas 24 h
     property int powPeek: -1
     onPowHotChanged: powHot ? powOpenT.restart() : powCloseT.restart()
     Timer { id: powOpenT; interval: 180; onTriggered: if (root.powHot) root.powOpen = true }
@@ -615,6 +617,116 @@ PanelWindow {
                         }
                     }
                     Seg { width: parent.width; height: 6; n: 24; f: root.bat.percentage; on: root.batLow ? Theme.red : Theme.fg }
+
+                    // historial: línea de carga (1 h / 24 h) o potencia real por segundo (live); el tramo cargando va relleno
+                    Row {
+                        topPadding: 6
+                        spacing: 16
+                        Repeater {
+                            model: ["live", "1 h", "24 h"]
+                            Lb {
+                                required property int index
+                                required property string modelData
+                                text: modelData
+                                color: root.histRange === index ? Theme.fg : Theme.mute
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.histRange = index }
+                            }
+                        }
+                        Lb {
+                            visible: root.histRange === 0
+                            text: Battery.watts > 0 ? `+${Battery.watts.toFixed(1)} W` : Battery.watts < 0 ? `${Battery.watts.toFixed(1)} W` : Battery.status.toLowerCase()
+                            color: Theme.fg
+                        }
+                    }
+                    Item {
+                        id: chart
+                        width: parent.width
+                        height: 96
+                        HoverHandler { id: hh; cursorShape: Qt.CrossCursor }
+                        // muestra más cercana al cursor (null si no hay una a menos de un hueco de distancia)
+                        readonly property var hit: {
+                            const d = hist.pts;
+                            if (!hh.hovered || d.length < 1) return null;
+                            const t = Date.now() / 1000 - hist.win * (1 - hh.point.position.x / width);
+                            let b = null, bd = Infinity;
+                            for (const x of d) { const dd = Math.abs(x[0] - t); if (dd < bd) { bd = dd; b = x; } }
+                            return bd <= (hist.rng === 0 ? 5 : hist.rng === 1 ? 120 : 300) ? b : null;
+                        }
+                        readonly property real hx: hit ? width - (Date.now() / 1000 - hit[0]) / hist.win * width : 0
+                        readonly property real hv: hit ? (hist.rng === 0 ? Math.abs(hit[1]) / hist.yTop : hit[1]) : 0
+                        Canvas {
+                            id: hist
+                            anchors.fill: parent
+                            readonly property int rng: root.histRange
+                            readonly property real win: rng === 0 ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span
+                            property real yTop: 10   // fondo de escala en W (live)
+                            readonly property var pts: rng === 0 ? BatteryHistory.live : BatteryHistory.samples
+                            readonly property color lineC: root.batLow ? Theme.red : Theme.fg
+                            onPtsChanged: requestPaint()
+                            onRngChanged: requestPaint()
+                            onLineCChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            Connections { target: root; function onPowOpenChanged() { if (root.powOpen) hist.requestPaint(); } }
+                            onPaint: {
+                                const g = getContext("2d"), w = width, h = height;
+                                g.reset();
+                                const live = rng === 0;
+                                const span = live ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span;
+                                const gap = live ? 5 : 300;   // un hueco mayor (apagado, suspensión) corta la línea
+                                const t1 = Date.now() / 1000, t0 = t1 - span;
+                                const d = pts.filter(x => x[0] >= t0 - 120);
+                                // live: eje en W (|potencia|, mínimo 10 W); resto: 0…100 %
+                                let top = 1;
+                                if (live) { top = 10; for (const x of d) top = Math.max(top, Math.ceil(Math.abs(x[1]) / 5) * 5); }
+                                const V = x => live ? Math.abs(x[1]) / top : x[1];
+                                const X = t => (t - t0) / span * w, Y = p => h - 2 - p * (h - 4);
+                                g.strokeStyle = Theme.s3; g.lineWidth = 1;
+                                for (const p of [0, 0.5, 1]) { g.beginPath(); g.moveTo(0, Math.round(Y(p)) + 0.5); g.lineTo(w, Math.round(Y(p)) + 0.5); g.stroke(); }
+                                if (d.length < 2) return;
+                                const chg = x => live ? x[1] > 0 : x[2];
+                                g.fillStyle = Qt.rgba(lineC.r, lineC.g, lineC.b, 0.18);
+                                for (let i = 1; i < d.length; i++) {
+                                    if (!chg(d[i]) || d[i][0] - d[i - 1][0] > gap) continue;
+                                    g.beginPath();
+                                    g.moveTo(X(d[i - 1][0]), h); g.lineTo(X(d[i - 1][0]), Y(V(d[i - 1])));
+                                    g.lineTo(X(d[i][0]), Y(V(d[i]))); g.lineTo(X(d[i][0]), h);
+                                    g.closePath(); g.fill();
+                                }
+                                g.strokeStyle = lineC; g.lineWidth = 2; g.lineJoin = "round";
+                                g.beginPath();
+                                for (let i = 0; i < d.length; i++) {
+                                    const x = X(d[i][0]), y = Y(V(d[i]));
+                                    if (i === 0 || d[i][0] - d[i - 1][0] > gap) g.moveTo(x, y); else g.lineTo(x, y);
+                                }
+                                g.stroke();
+                                if (live) yTop = top;
+                                if (live) { g.fillStyle = Theme.mute; g.font = "10px monospace"; g.fillText(top + " W", 2, 11); }
+                            }
+                        }
+                        // cursor: línea vertical, punto sobre la curva y lectura (hora · valor)
+                        Rectangle { visible: chart.hit !== null; x: Math.round(chart.hx); width: 1; height: parent.height; color: Theme.mute }
+                        Rectangle {
+                            visible: chart.hit !== null
+                            width: 8; height: 8; radius: 4
+                            x: chart.hx - 4
+                            y: parent.height - 2 - chart.hv * (parent.height - 4) - 4
+                            color: hist.lineC
+                        }
+                        Lb {
+                            visible: chart.hit !== null
+                            px: 10
+                            color: Theme.fg
+                            x: Math.max(0, Math.min(chart.width - width, chart.hx - width / 2))
+                            y: -16
+                            text: !chart.hit ? "" : Qt.formatDateTime(new Date(chart.hit[0] * 1000), hist.rng === 0 ? "hh:mm:ss" : "hh:mm")
+                                + " · " + (hist.rng === 0 ? `${chart.hit[1] > 0 ? "+" : ""}${chart.hit[1].toFixed(1)} W`
+                                    : `${Math.round(chart.hit[1] * 100)} %${chart.hit[2] ? " ⚡" : ""}`)
+                        }
+                        Lb { anchors { left: parent.left; bottom: parent.bottom; bottomMargin: -16 } text: root.histRange === 0 ? "5 min" : root.histRange === 1 ? "1 h" : "24 h"; px: 10; color: Theme.mute }
+                        Lb { anchors { right: parent.right; bottom: parent.bottom; bottomMargin: -16 } text: "now"; px: 10; color: Theme.mute }
+                    }
+                    Item { width: 1; height: 4 }
 
                     Lb { topPadding: 6; text: "power mode" }
                     Row {

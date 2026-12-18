@@ -25,6 +25,8 @@ PanelWindow {
     readonly property string rings: "drag round the rings · scroll"
     readonly property var hints: [moves, moves, moves, "", "hover to preview · ↵ or click sets it", rings, "drag a screen to move it · " + rings, "click or ←→ a device", "↵ or click a mode", rings, "", "↵ or click selects an app", "", "drag the marks", "", "↵ or click pins · ✕ unpins"]
     readonly property var r: Rules.store
+    // какого режима питания времена правит IDLE: 0 saver · 1 balanced · 2 performance; по умолчанию — текущий
+    property int idleEd: PowerProfiles.profile
 
     // sección de cada pieza del tray (debajo del nombre en la paleta) y qué grupos se pueden soltar
     readonly property var barTags: ({ sys: "group · system", battery: "system", power: "system", sound: "system", layout: "system",
@@ -1505,13 +1507,14 @@ PanelWindow {
             k: 13
             searchAliases: "простой бездействие"
             searchItems: [
+                ["Power mode", idleMode, "idle saver balanced performance режим питания"],
                 ["Lock", lk, "timeout idle блокировка"],
                 ["Screen off", dpms, "dpms display off экран выключение"],
                 ["Sleep", zz, "timeout suspend сон"],
                 Rules.canHibernate && ["Sleep into", sleepMode, "suspend hibernate режим сна гибернация"],
                 ["Caffeine", caffeine, "stay awake inhibit keep screen on кофеин не засыпать"]
             ]
-            caption: "idle · minutes without input · hypridle"
+            caption: `idle · ${["saver", "balanced", "performance"][root.idleEd]} · minutes without input · hypridle`
 
             Item {
                 id: line
@@ -1540,9 +1543,9 @@ PanelWindow {
                 }
                 Lb { x: 62 * 15 - width / 2; y: 272; text: "never"; px: 10 }
 
-                Mark { id: lk; row: 0; label: "lock"; value: root.r.lockAfter; onMoved: v => { root.r.lockAfter = v; Rules.idle(); } }
-                Mark { id: dpms; row: 1; label: "screen off"; value: root.r.dpmsAfter; onMoved: v => { root.r.dpmsAfter = v; Rules.idle(); } }
-                Mark { id: zz; row: 2; label: Rules.hibernateOn ? "sleep · hibernate" : "sleep"; value: root.r.sleepAfter; onMoved: v => { root.r.sleepAfter = v; Rules.idle(); } }
+                Mark { id: lk; row: 0; label: "lock"; value: Rules.idleMin(root.idleEd, 0); onMoved: v => { Rules.setIdleMin(root.idleEd, 0, v); Rules.idle(); } }
+                Mark { id: dpms; row: 1; label: "screen off"; value: Rules.idleMin(root.idleEd, 1); onMoved: v => { Rules.setIdleMin(root.idleEd, 1, v); Rules.idle(); } }
+                Mark { id: zz; row: 2; label: Rules.hibernateOn ? "sleep · hibernate" : "sleep"; value: Rules.idleMin(root.idleEd, 2); onMoved: v => { Rules.setIdleMin(root.idleEd, 2, v); Rules.idle(); } }
             }
             Row {
                 spacing: 26
@@ -1558,6 +1561,7 @@ PanelWindow {
             }
             Row {
                 spacing: 24
+                Pick { id: idleMode; label: "power mode"; opts: ["saver", "balanced", "performance"].slice(0, PowerProfiles.hasPerformanceProfile ? 3 : 2); cur: root.idleEd; onPicked: i => root.idleEd = i }
                 Pick { id: sleepMode; label: "sleep into"; visible: Rules.canHibernate; opts: ["suspend", "hibernate"]; cur: root.r.hibernate ? 1 : 0; onPicked: i => { root.r.hibernate = i === 1; Rules.idle(); } }
                 Toggle { id: caffeine; text: "caffeine"; on: Sys.caffeine; onFlip: Sys.caffeine = !Sys.caffeine }
             }
