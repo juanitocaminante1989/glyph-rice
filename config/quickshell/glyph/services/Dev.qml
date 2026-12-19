@@ -7,8 +7,9 @@ import QtQuick
 // desarrollo: repos git para el modo «dev» del lanzador y estado del repo activo para la pieza «git» de la barra.
 //  · repos: find en ~ (profundidad 4), más recientes primero; se vuelve a buscar si pasó más de un minuto
 //  · repo activo: pid de la ventana con foco (hyprctl) → cwd del proceso más joven de su árbol (el shell dentro de kitty) →
-//    raíz git. Code-OSS no da su carpeta por cwd: para él vale el último proyecto abierto desde el lanzador.
-//    Si la ventana no está en ningún repo se queda el último conocido
+//    raíz git. Los editores no dan su carpeta por cwd, se saca del título: en Code-OSS es el nombre de un repo conocido; en
+//    Android Studio / JetBrains, el nombre del proyecto, que su recentProjects.xml asocia a la carpeta.
+//    Si la ventana no está en ningún repo, la pieza se oculta
 //  · CI: último run de `gh run list` (si gh está y el repo es de GitHub), solo con la tarjeta abierta, caché de 90 s
 // watch — la pieza está en la barra (sondeo cada 5 s); active — la tarjeta está abierta
 Singleton {
@@ -95,6 +96,11 @@ Singleton {
                     if (!hit && Date.now() - root.scanAt > 300000) root.scan(true);
                     return hit ? root.gitAt(hit.path) : root.clear();
                 }
+                if (/^jetbrains-/i.test(cls)) {
+                    root.ideTitle = String(w?.title ?? "");
+                    // configuración más reciente primero: puede haber varias versiones del IDE (y sus -backup)
+                    return ideP.exec(["sh", "-c", "ls -t \"$HOME\"/.config/Google/*/options/recentProjects.xml \"$HOME\"/.config/JetBrains/*/options/recent*.xml 2>/dev/null | while IFS= read -r f; do cat \"$f\"; done"]);
+                }
                 // solo terminales: el cwd de un navegador u otra app gráfica no dice nada del proyecto
                 if (!pid || !/kitty|alacritty|foot|wezterm|ghostty|konsole|terminal|xterm|terminator|tilix|^st$/i.test(cls)) return root.clear();
                 cwdP.exec(["sh", "-c", [
@@ -107,6 +113,31 @@ Singleton {
         }
     }
     Process { id: cwdP; stdout: StdioCollector { onStreamFinished: root.gitAt(text.trim()) } }
+
+    // Android Studio / JetBrains: el título es «proyecto» o «proyecto – archivo», y el nombre no tiene por qué ser el de la carpeta
+    property string ideTitle: ""
+    Process { id: ideP; stdout: StdioCollector { onStreamFinished: root.gitAt(root.ideProject(text, root.ideTitle)) } }
+    function ideProject(xml, title) {
+        const dec = x => x.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+            .replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+        const opened = new Set();
+        let best = "", len = 0;
+        const entry = /<entry key="([^"]*)">([\s\S]*?)<\/entry>/g;   // el JS de QML no tiene matchAll
+        for (let e; (e = entry.exec(xml));) {
+            const path = dec(e[1]).replace("$USER_HOME$", home);
+            if (/ opened="true"/.test(e[2])) opened.add(path);
+            const names = [path.split("/").pop()];
+            for (const re of [/ frameTitle="([^"]*)"/, /name="customProjectName" value="([^"]*)"/]) {
+                const m = e[2].match(re);
+                if (m) names.push(dec(m[1]));
+            }
+            // gana el nombre más largo: «App» no debe llevarse la ventana de «App - demo»
+            for (const n of names)
+                if (n.length > len && (title === n || [" – ", " - ", " ["].some(x => title.startsWith(n + x)))) { best = path; len = n.length; }
+        }
+        // diálogos (Settings…) y títulos sin proyecto: si solo hay uno abierto, es ese
+        return best || (opened.size === 1 ? [...opened][0] : "");
+    }
 
     // la ventana con foco no está en ningún repo (o no hay ventana): la pieza de la barra se oculta
     function clear() {
