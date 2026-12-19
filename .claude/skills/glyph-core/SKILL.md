@@ -11,7 +11,7 @@ Rice for **Hyprland (Lua config) + Quickshell 0.3.x**, Nothing OS look: black, w
 - `config/quickshell/glyph/` is the shell (symlinked to `~/.config/quickshell/glyph`). `shell.qml` is the `ShellRoot`: instantiates every module (Launcher, Quick, Power, Prefs, Glyph, Buds, Cal, Clip, Note, Charms, Deck, Shot, Vpn, Walls, Overview) and, per screen (`Variants` over `Quickshell.screens`), `Back`, `Home`, `Hot`, `Bar`.
 - `lock.qml` is a SEPARATE process (`qs -p .../lock.qml`, called by `rice lock`); it loads Theme too, so Theme must not depend on shell-only things (that's why the wallpaper ColorQuantizer lives in shell.qml).
 - `components/` reusable pieces (Glass, Wall, Notch, Orb, Ring, Seg, Dm, Lb, Num, Icon, Art, Stage, Pile, Controls, GifDots, GlassWall) + `shaders/*.frag` with prebuilt `.qsb` (recompile with `qsb` after editing a `.frag`; both are versioned).
-- `services/` headless singletons: Backlight, Battery, BatteryHistory, Cava, ClaudeUsage, Gifs, KbdLight, Media, Privacy, SysStats, Weather.
+- `services/` headless singletons: Backlight, Battery, BatteryHistory, Cava, ClaudeUsage, Dev (git repos, focused repo, CI), Gifs, KbdLight, Media, Privacy, Security (system checks, ports), SysStats, Weather. Dev and Security poll only under flags the bar binds: `watch` (its piece is in the bar) and `active` (its card is open).
 - `settings/Rules.qml`: hypr rules store (`~/.config/demonshot/rules.json`, shared with Demon's Shot): monitor, input, motion, night light, hypridle, power modes.
 - `Sys.qml`: audio, brightness, keyboard layout/locks, rec, night, airplane, mic, Nothing earbuds (`ear`), bluetooth reconnect.
 - `term/`: terminal/GTK/Qt themes copied/linked to `~/.config` (colored copies in `~/.local/state/rice/glyph`; edit `term/`, not the copies).
@@ -19,8 +19,8 @@ Rice for **Hyprland (Lua config) + Quickshell 0.3.x**, Nothing OS look: black, w
 
 ## Theme singleton (`Theme.qml`)
 - Palette roles `greys[0..6]`: `bg, s1(bar/panels), s2(tiles/off), s3(lines/unlit dots), mute, grey(labels), fg(text/on)`; `ink` = text on white tile; `accent` = at most ONE live thing on screen; `red` = alarm only (battery, critical, wrong password). Light theme = same layout, greys reversed, red unchanged.
-- Fonts: `Theme.dot` Doto (digits/short words, never < 26px), `ui` Space Grotesk, `mono` Space Mono (CAPS labels), `nf` JetBrainsMono Nerd Font (icons).
-- Layout canvas is 1920x1080; `Theme.s` is the scale to the real screen. `Stage` scales layouts.
+- Fonts: `Theme.dot` Doto (digits/short words, never < 26px), `ui` Ndot 55 (bundled, `config/fonts/Ndot55-Regular.otf`), `mono` Space Mono (CAPS labels), `nf` JetBrainsMono Nerd Font (icons). Kitty does not follow `Theme.mono`: `Theme.apply()` writes it Noto Sans Mono.
+- Layout canvas is 1920x1080; `Theme.s` is the scale to the reference screen `Theme.ref` = the main monitor (`Rules.mon`, remembered in `store.main`), falling back to `Quickshell.screens[0]`. Do not take scale or sizes from `screens[0]` (fine as a last fallback): screen order depends on startup, and a 4K TV coming first doubled the scale. `Stage` scales layouts.
 - Motion: `Theme.glide` = ease-out-quart bezier, `Theme.t` = 350 ms. No overshoot (except Buds spring).
 - Colour source: `paint` "" (nothing) | "wall" (wallpaper tones x Material-You `variant`, `schemes.js`) | "scheme" (Catppuccin, Rose Pine, Gruvbox, Nord, Dracula, Tokyo Night, Everforest, Kanagawa). `Theme.make(o)` computes a palette for preview.
 - Glass ("Lucent"): `isGlass(part)`, `surf(part)`, `tile(part)`, `rim(part)`; parts: bar, deck, widgets, term, quick, panels, island. `corner(px)` honours the corners setting.
