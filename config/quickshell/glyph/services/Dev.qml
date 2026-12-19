@@ -6,9 +6,12 @@ import QtQuick
 
 // desarrollo: repos git para el modo «dev» del lanzador y estado del repo activo para la pieza «git» de la barra.
 //  · repos: find en ~ (profundidad 4), más recientes primero; se vuelve a buscar si pasó más de un minuto
-//  · repo activo: pid de la ventana con foco (hyprctl) → cwd del proceso más joven de su árbol (el shell dentro de kitty) →
-//    raíz git. Los editores no dan su carpeta por cwd, se saca del título: en Code-OSS es el nombre de un repo conocido; en
-//    Android Studio / JetBrains, el nombre del proyecto, que su recentProjects.xml asocia a la carpeta.
+//  · repo activo: vale cualquier ventana con foco; qué es se sabe por las categorías de su .desktop, no por una lista de apps
+//      terminal   → cwd de los procesos de su pty más reciente
+//      navegador  → nunca: el título de una página no es un proyecto
+//      JetBrains  → el nombre del proyecto del título, que su recentProjects.xml asocia a la carpeta
+//      el resto   → ruta en el título, nombre de un repo conocido en el título y, si el proceso solo tiene esa ventana
+//                   (si no, no se sabe de cuál es), su terminal integrada, los archivos de sus argumentos y su cwd
 //    Si la ventana no está en ningún repo, la pieza se oculta
 //  · CI: último run de `gh run list` (si gh está y el repo es de GitHub), solo con la tarjeta abierta, caché de 90 s
 // watch — la pieza está en la barra (sondeo cada 5 s); active — la tarjeta está abierta
@@ -78,6 +81,10 @@ Singleton {
     property string ciName: ""
     property var ciAt: ({})
 
+    // las .desktop se cargan a destiempo: sin ellas no se distingue un navegador
+    readonly property int apps: DesktopEntries.applications.values.length
+    Timer { id: again; interval: 300; onTriggered: root.probe() }
+
     function probe() { if (!winP.running) winP.exec(["hyprctl", "-j", "activewindow"]); }
     onActiveChanged: if (active) { probe(); ciCheck(); }
     Timer { running: root.watch; interval: 5000; repeat: true; triggeredOnStart: true; onTriggered: root.probe() }
@@ -88,31 +95,86 @@ Singleton {
             onStreamFinished: {
                 let w = null;
                 try { w = JSON.parse(text); } catch (e) {}
-                const cls = String(w?.class ?? ""), pid = w?.pid ?? 0;
-                if (/code/i.test(cls)) {
-                    // el título es «archivo - carpeta - Code»: la carpeta es uno de los repos conocidos
-                    const parts = String(w?.title ?? "").split(" - ").map(x => x.trim());
-                    const hit = root.repos.find(r => parts.includes(r.name));
-                    if (!hit && Date.now() - root.scanAt > 300000) root.scan(true);
-                    return hit ? root.gitAt(hit.path) : root.clear();
-                }
+                const cls = String(w?.class ?? ""), title = String(w?.title ?? ""), pid = w?.pid ?? 0;
+                if (!(pid > 0)) return root.clear();
                 if (/^jetbrains-/i.test(cls)) {
-                    root.ideTitle = String(w?.title ?? "");
+                    root.ideTitle = title;
                     // configuración más reciente primero: puede haber varias versiones del IDE (y sus -backup)
                     return ideP.exec(["sh", "-c", "ls -t \"$HOME\"/.config/Google/*/options/recentProjects.xml \"$HOME\"/.config/JetBrains/*/options/recent*.xml 2>/dev/null | while IFS= read -r f; do cat \"$f\"; done"]);
                 }
-                // solo terminales: el cwd de un navegador u otra app gráfica no dice nada del proyecto
-                if (!pid || !/kitty|alacritty|foot|wezterm|ghostty|konsole|terminal|xterm|terminator|tilix|^st$/i.test(cls)) return root.clear();
-                cwdP.exec(["sh", "-c", [
-                    "walk() { for c in $(pgrep -P $1); do echo $c; walk $c; done; }",
-                    // el proceso más nuevo del árbol de la ventana, sin los auxiliares de kitty (kitten): el shell o lo que corra en él
-                    "for p in $(walk $1 | tac); do [ \"$(cat /proc/$p/comm 2>/dev/null)\" = kitten ] && continue; d=$(readlink /proc/$p/cwd 2>/dev/null) && { echo \"$d\"; exit; }; done",
-                    "readlink /proc/$1/cwd"
-                ].join("\n"), "_", String(pid)]);
+                if (!root.apps) { again.restart(); return root.clear(); }
+                const cats = Array.from(DesktopEntries.heuristicLookup(cls)?.categories ?? []);
+                if (cats.includes("WebBrowser")) return root.clear();
+                const term = cats.includes("TerminalEmulator") || /kitty|alacritty|foot|wezterm|ghostty|konsole|terminal|xterm|terminator|tilix|^st$/i.test(cls);
+                // el título de una terminal no cuenta: puede ser el de un comando («yay») o una ruta de otra máquina (ssh)
+                const hit = term ? "" : root.titleRepo(title);
+                cwdP.exec(["bash", "-c", root.findRepo, "_", String(pid), term ? "1" : "", hit, ...(term ? [] : root.titlePaths(title))]);
             }
         }
     }
     Process { id: cwdP; stdout: StdioCollector { onStreamFinished: root.gitAt(text.trim()) } }
+
+    // rutas (/… o ~/…) que pueda haber en el título, de la más larga a la más corta: pueden llevar espacios y texto detrás
+    function titlePaths(title) {
+        const out = [];
+        const re = /(^|[\s(\[«"'])(?=~?\/[^\s\/])/g;
+        for (let m; (m = re.exec(title));) {
+            let p = title.slice(m.index + m[1].length).replace(/^~/, home);
+            for (; p; p = /\s/.test(p) ? p.replace(/\s+\S*$/, "") : "") {
+                out.push(p);
+                const bare = p.replace(/[)\]»"',:;]+$/, "");
+                if (bare !== p) out.push(bare);
+            }
+            if (!m[0]) re.lastIndex++;
+        }
+        return out;
+    }
+    // «archivo - carpeta - Code», «carpeta — archivo», «carpeta - Thunar»…: un trozo del título es un repo conocido
+    function titleRepo(title) {
+        const parts = title.split(/\s+[-–—|•·]\s+/).map(x => x.trim());
+        const hit = repos.find(r => parts.includes(r.name));
+        if (!hit && Date.now() - scanAt > 300000) scan(true);
+        return hit ? hit.path : "";
+    }
+    // $1 pid · $2 es terminal · $3 repo por el nombre · $4… rutas del título → escribe la carpeta del repo, o nada
+    readonly property string findRepo: `
+        pid=$1 term=$2 named=$3; shift 3
+        top() { local d=$1; [ -d "$d" ] || d=$(dirname -- "$d"); git -C "$d" rev-parse --show-toplevel 2>/dev/null; }
+        for p in "$@"; do [ -e "$p" ] && { top "$p"; exit; }; done
+        [ "$named" ] && { echo "$named"; exit; }
+        [ "$term" ] || [ "$(hyprctl -j clients | grep -cE '"pid": *'"$pid,")" -le 1 ] || exit
+        # procesos del árbol en la pty más reciente que no sea la de la propia ventana (lanzada desde otra terminal)
+        # ni una anidada en otra (trabajos en segundo plano con pty propia); kitten es un auxiliar de kitty
+        for p in $(ps -eo pid=,ppid=,tty=,comm= | awk -v r="$pid" '
+            { par[$1] = $2; tty[$1] = $3; com[$1] = $4; id[NR] = $1 }
+            END {
+                for (i = NR; i > 0; i--) {
+                    p = id[i]; if (p == r || tty[p] == "?" || tty[p] == tty[r] || com[p] == "kitten") continue
+                    for (q = p; q in par && q != r && q > 1; q = par[q])
+                        if (tty[q] != "?" && tty[q] != tty[r] && tty[q] != tty[p]) break
+                    if (q != r) continue
+                    if (t == "") t = tty[p]
+                    if (tty[p] == t) print p
+                }
+            }'); do
+            d=$(readlink "/proc/$p/cwd") && top "$d" && exit
+        done
+        [ "$term" ] && exit
+        cwd=$(readlink "/proc/$pid/cwd") || exit
+        cd "$cwd" 2>/dev/null
+        seen=
+        while IFS= read -r -d "" a; do
+            case $a in
+                -*|"") continue ;;
+                file://*) a=\${a#file://}; printf -v a %b "\${a//%/\\\\x}" ;;
+            esac
+            [ -e "$a" ] || continue
+            top "$a" && exit
+            case $(realpath -- "$a") in "$HOME"/*) seen=1 ;; esac
+        done < <(tail -z -n +2 "/proc/$pid/cmdline")
+        # se abrió con un archivo suyo que no es de ningún repo: desde dónde se lanzó da igual
+        [ "$seen" ] || top "$cwd"
+    `
 
     // Android Studio / JetBrains: el título es «proyecto» o «proyecto – archivo», y el nombre no tiene por qué ser el de la carpeta
     property string ideTitle: ""
