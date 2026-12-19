@@ -3,7 +3,8 @@ config/hypr/user.lua
 config/quickshell/glyph/buds/*.png
 # fontconfig пишет его в config/fonts после fc-cache (install.sh): у каждого свой
 config/fonts/.uuid
-# Claude Code: свои настройки и скиллы. git add . их не подхватит
-.claude/
+# Claude Code: свои настройки и worktrees; скиллы проекта (.claude/skills) в репо
+.claude/*
+!.claude/skills/
 # Python bytecode при локальном запуске тестов/скриптов
 __pycache__/
