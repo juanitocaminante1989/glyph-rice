@@ -20,7 +20,7 @@ PanelWindow {
     readonly property var order: [0, 3, 1, 2] // wallLook по местам в пилюле: vivid пришёл позже, старые номера в glyph.json те же
     // копии — в физических пикселях экрана, с запасом под обрезку
     readonly property string res: {
-        const s = Quickshell.screens[0];
+        const s = Theme.ref;
         return s ? `${Math.round(s.width * s.devicePixelRatio)}x${Math.round(s.height * s.devicePixelRatio)}^` : "2880x1800^";
     }
 

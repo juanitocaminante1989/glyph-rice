@@ -43,8 +43,11 @@ Singleton {
 
     // холст макета 1920×1080 → экран. ponytail: по первому экрану, на втором раскладка та же (масштаб — hypr), дом лишь тянет
     // бенто к правому краю
+    // экран-образец — главный (Rules.mon, помнится в store.main), а не screens[0]: порядок экранов зависит от старта, и если ТВ 4K
+    // успел первым, масштаб уезжал в ×2. Нет главного — первый
+    readonly property var ref: Quickshell.screens.find(s => s.name === Rules.mon.name) ?? Quickshell.screens[0]
     readonly property real s: {
-        const sc = Quickshell.screens[0];
+        const sc = ref;
         return sc ? Math.min(sc.width / 1920, sc.height / 1080) : 1;
     }
     // своё у экрана — в state.screens по модели монитора: это сам монитор, а не порт (тот же монитор в другом порту или через
@@ -80,7 +83,7 @@ Singleton {
     // ---- тона обоев: до четырёх на выбор, как в android. Они в glyph.json: лок (отдельный процесс) берёт готовые и не мигает
     // красным ----
     // обои, с которых цвет: первого экрана — свои или общие (свои у всех экранов — общих не видно нигде)
-    readonly property string wall: scr(Quickshell.screens[0]?.name, "wall")
+    readonly property string wall: scr(ref?.name, "wall")
     readonly property var tones: wall ? st.tones : []
     function hueName(c) {
         const h = Qt.color(c).hslHue * 360;
