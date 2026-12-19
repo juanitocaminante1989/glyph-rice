@@ -13,6 +13,8 @@ import QtQuick
 //      el resto   → ruta en el título, nombre de un repo conocido en el título y, si el proceso solo tiene esa ventana
 //                   (si no, no se sabe de cuál es), su terminal integrada, los archivos de sus argumentos y su cwd
 //    Si la ventana no está en ningún repo, la pieza se oculta
+//  · seguridad: git obedece el .git/config del repo, que puede traer comandos (un zip ajeno con su .git). Aquí git corre solo,
+//    sin que nadie lo pida: toda llamada automática lleva `safeEnv`, y `git status` no se ejecuta si el repo define filtros
 //  · CI: último run de `gh run list` (si gh está y el repo es de GitHub), solo con la tarjeta abierta, caché de 90 s
 // watch — la pieza está en la barra (sondeo cada 5 s); active — la tarjeta está abierta
 Singleton {
@@ -75,6 +77,14 @@ Singleton {
     property string when: ""
     readonly property int changes: staged + modified + untracked + conflicts
     readonly property bool dirty: changes > 0
+    property bool guarded: false    // el repo define filtros propios: se enseña la rama, pero los cambios no se cuentan
+    // sin fsmonitor, sin comprobar firmas (gpg.program) y sin bajar objetos de un clon parcial (core.sshCommand, uploadpack)
+    readonly property var safeEnv: ({
+        GIT_CONFIG_COUNT: "2",
+        GIT_CONFIG_KEY_0: "core.fsmonitor", GIT_CONFIG_VALUE_0: "false",
+        GIT_CONFIG_KEY_1: "log.showSignature", GIT_CONFIG_VALUE_1: "false",
+        GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0"
+    })
 
     // ci: "" sin dato · "ok" · "fail" · "run" · "other"
     property string ci: ""
@@ -112,7 +122,7 @@ Singleton {
             }
         }
     }
-    Process { id: cwdP; stdout: StdioCollector { onStreamFinished: root.gitAt(text.trim()) } }
+    Process { id: cwdP; environment: root.safeEnv; stdout: StdioCollector { onStreamFinished: root.gitAt(text.trim()) } }
 
     // rutas (/… o ~/…) que pueda haber en el título, de la más larga a la más corta: pueden llevar espacios y texto detrás
     function titlePaths(title) {
@@ -204,7 +214,7 @@ Singleton {
     // la ventana con foco no está en ningún repo (o no hay ventana): la pieza de la barra se oculta
     function clear() {
         repo = ""; branch = ""; upstream = ""; ahead = 0; behind = 0; staged = 0; modified = 0; untracked = 0; conflicts = 0;
-        stash = 0; subject = ""; when = ""; ci = ""; ciName = "";
+        stash = 0; guarded = false; subject = ""; when = ""; ci = ""; ciName = "";
     }
     function gitAt(dir) {
         if (!dir) return clear();
@@ -213,19 +223,29 @@ Singleton {
             "r=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1",
             "cd \"$r\"",
             "echo \"root=$r\"",
-            "git --no-optional-locks status --porcelain=v2 -b 2>/dev/null",
+            // los filtros (clean/process) del propio repo no se pueden anular de golpe, y status los ejecuta; los globales son del usuario
+            "if git config --show-scope --name-only --get-regexp '^filter\\..*\\.(clean|process)$' 2>/dev/null | grep -qE '^(local|worktree)'; then",
+            "  echo guarded=1",
+            "  echo \"# branch.oid $(git rev-parse -q --verify HEAD)\"",
+            "  echo \"# branch.head $(git symbolic-ref -q --short HEAD || echo '(detached)')\"",
+            "  u=$(git rev-parse --abbrev-ref '@{u}' 2>/dev/null) && echo \"# branch.upstream $u\" &&",
+            "    git rev-list --left-right --count 'HEAD...@{u}' 2>/dev/null | { read -r a b; echo \"# branch.ab +$a -$b\"; }",
+            // dentro de un submódulo manda su propia configuración: no se entra
+            "else git status --porcelain=v2 -b --ignore-submodules=dirty 2>/dev/null; fi",
             "echo \"stash=$(git stash list 2>/dev/null | wc -l)\"",
             "echo \"log=$(git log -1 --format='%s|%cr' 2>/dev/null)\""
         ].join("\n"), "_", dir]);
     }
     Process {
         id: gitP
+        environment: root.safeEnv
         stdout: StdioCollector {
             onStreamFinished: {
                 if (!text.trim()) return root.clear();
-                let s = 0, m = 0, u = 0, c = 0, ab = [0, 0], head = "", up = "", oid = "", root_ = "", stash = 0, log = "";
+                let s = 0, m = 0, u = 0, c = 0, ab = [0, 0], head = "", up = "", oid = "", root_ = "", stash = 0, log = "", guard = false;
                 for (const l of text.split("\n")) {
                     if (l.startsWith("root=")) root_ = l.slice(5);
+                    else if (l === "guarded=1") guard = true;
                     else if (l.startsWith("# branch.head ")) head = l.slice(14);
                     else if (l.startsWith("# branch.oid ")) oid = l.slice(13, 20);
                     else if (l.startsWith("# branch.upstream ")) up = l.slice(18);
@@ -244,6 +264,7 @@ Singleton {
                 root.ahead = ab[0]; root.behind = ab[1];
                 root.staged = s; root.modified = m; root.untracked = u; root.conflicts = c;
                 root.stash = stash;
+                root.guarded = guard;
                 root.subject = cut < 0 ? log : log.slice(0, cut);
                 root.when = cut < 0 ? "" : log.slice(cut + 1);
                 if (changed) { root.ci = ""; if (root.active) root.ciCheck(); }
@@ -262,6 +283,7 @@ Singleton {
     Process { running: true; command: ["sh", "-c", "command -v gh >/dev/null"]; onExited: code => root.ghOk = code === 0 }
     Process {
         id: ciP
+        environment: root.safeEnv
         stdout: StdioCollector {
             onStreamFinished: {
                 let r = null;

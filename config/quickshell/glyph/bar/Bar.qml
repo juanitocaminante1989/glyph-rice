@@ -985,13 +985,14 @@ PanelWindow {
             spacing: 26
             Column { spacing: 4; Lb { text: "ahead" } Num { text: String(Dev.ahead); font.pixelSize: 34 } }
             Column { spacing: 4; Lb { text: "behind" } Num { text: String(Dev.behind); font.pixelSize: 34 } }
-            Column { spacing: 4; Lb { text: "staged" } Num { text: String(Dev.staged); font.pixelSize: 34 } }
-            Column { spacing: 4; Lb { text: "changed" } Num { text: String(Dev.modified + Dev.untracked); font.pixelSize: 34 } }
+            Column { spacing: 4; Lb { text: "staged" } Num { text: Dev.guarded ? "-" : String(Dev.staged); font.pixelSize: 34 } }
+            Column { spacing: 4; Lb { text: "changed" } Num { text: Dev.guarded ? "-" : String(Dev.modified + Dev.untracked); font.pixelSize: 34 } }
         }
         Column {
             visible: Dev.repo !== ""
             width: parent.width
             spacing: 6
+            Lb { visible: Dev.guarded; width: parent.width; wrapMode: Text.WordWrap; text: "repo defines its own filters · changes not counted"; px: 9 }
             Lb { visible: Dev.conflicts > 0; text: `${Dev.conflicts} conflicts`; color: Theme.red; px: 10 }
             Lb { visible: Dev.stash > 0; text: `${Dev.stash} stashed`; px: 10 }
             Lb { width: parent.width; elide: Text.ElideRight; text: Dev.subject; color: Theme.fg; px: 10 }
