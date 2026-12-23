@@ -286,6 +286,7 @@ Singleton {
     property bool canHibernate: false
     property bool hibernateChecked: false
     property bool idleWanted: false
+    property bool idleDone: false
     readonly property bool hibernateOn: store.hibernate && canHibernate
     function ensureHibernate() {
         if (!hibernateChecked && !hibProc.running) hibProc.running = true;
