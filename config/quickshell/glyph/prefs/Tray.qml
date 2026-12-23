@@ -19,8 +19,12 @@ Grid {
     property var widths: null
     property var tags: ({})      // id → sección, debajo del nombre
     property int cur: 0
+    property bool draggable: false
     signal toggled(string key)
     signal cursorMoved()
+    signal dragStarted(string key, point scenePos)
+    signal dragMoved(point scenePos)
+    signal dragEnded()
 
     readonly property var searchItems: ids.map(id => [id, () => focusEntry(id)])
     function focusEntry(key) {
@@ -75,6 +79,20 @@ Grid {
                         root.toggled(it.modelData);
                     }
                 }
+                DragHandler {
+                    enabled: root.draggable
+                    target: null
+                    onActiveChanged: {
+                        if (active) {
+                            root.cur = it.index;
+                            root.dragStarted(it.modelData, centroid.scenePosition);
+                        } else {
+                            Qt.callLater(root.dragEnded);
+                        }
+                    }
+                    onActiveTranslationChanged: if (active) root.dragMoved(centroid.scenePosition)
+                }
+                HoverHandler { cursorShape: root.draggable ? Qt.OpenHandCursor : Qt.PointingHandCursor }
             }
             Lb { anchors.horizontalCenter: parent.horizontalCenter; text: it.modelData; px: 10; color: it.on ? Theme.fg : Theme.grey }
             Lb { visible: !!root.tags[it.modelData]; anchors.horizontalCenter: parent.horizontalCenter; text: root.tags[it.modelData] ?? ""; px: 8; color: Theme.mute }

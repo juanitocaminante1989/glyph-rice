@@ -44,8 +44,8 @@ return {
     -- Blur
     blurEnabled                = true,
     blurSpecialWs              = false,
-    blurPopups                 = true,
-    blurInputMethods           = true,
+    blurPopups                 = false,
+    blurInputMethods           = false,
     blurSize                   = 8,
     blurPasses                 = 2,
     blurXray                   = false,
@@ -76,7 +76,7 @@ return {
     volumeStep                 = 5,
     volumeMax                  = 100,
     cursorTheme                = "Bibata-Modern-Classic",
-    cursorSize                 = 23,
+    cursorSize                 = 24,
     sleepGestureCmd            = "systemctl suspend-then-hibernate || systemctl suspend", -- нет гибернации — обычный сон
 
     ------------------

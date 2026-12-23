@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Bluetooth
@@ -44,6 +43,26 @@ PanelWindow {
     SystemClock { id: clock; precision: SystemClock.Minutes }
     readonly property real screenW: (root.screen?.width ?? 1920) / Theme.s
     readonly property real screenH: (root.screen?.height ?? 1080) / Theme.s
+
+    // локальные оверрайды трея поверх риса (как hypr/user.lua): ~/.local/state/rice/glyph/bar/parts.json → { "имя": "Файл.qml" }
+    property var userParts: ({})
+    function parseUserParts(raw) {
+        try {
+            const p = JSON.parse(raw || "{}");
+            userParts = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+        } catch (e) { userParts = {}; }
+    }
+    FileView {
+        id: userPartsFile
+        path: Theme.riceState + "/glyph/bar/parts.json"
+        blockLoading: true
+        watchChanges: true
+        printErrors: false
+        onLoaded: root.parseUserParts(text())
+        onFileChanged: reload()
+        onLoadFailed: root.userParts = ({})
+        Component.onCompleted: { waitForJob(); root.parseUserParts(text()); }
+    }
     GlassWall {
         id: barGlass
         active: Theme.isGlass("bar") && root.visible
@@ -73,7 +92,7 @@ PanelWindow {
                 y: root.vert ? 18 : (parent.height - height) / 2
                 width: 34
                 height: 34
-                Ring { anchors.fill: parent; n: 16; dot: 3 }
+                Ring { anchors.fill: parent; n: 16; dot: 3; animate: false }
                 Rectangle {
                     anchors.centerIn: parent
                     width: 9
@@ -92,20 +111,21 @@ PanelWindow {
                 spacing: 8
 
                 Repeater {
-                    model: root.count
+                    model: 10
 
                     Rectangle {
                         required property int index
                         readonly property int n: index + 1
-                        readonly property bool occ: (Hyprland.workspaces.values.find(w => w.id === n)?.toplevels.values.length ?? 0) > 0
+                        visible: index < root.count
+                        readonly property bool occ: visible && (Hyprland.workspaces.values.find(w => w.id === n)?.toplevels.values.length ?? 0) > 0
                         readonly property bool on: root.active === n
                         property real len: on ? 28 : 8
                         width: root.vert ? 8 : len
                         height: root.vert ? len : 8
                         radius: 4
                         color: on ? Theme.fg : occ ? Theme.grey : Theme.s3
-                        Behavior on len { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                        Behavior on len { enabled: visible && Rules.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on color { enabled: visible && Rules.moving; ColorAnimation { duration: Theme.t } }
                         MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: root.go(parent.n) }
                     }
                 }
@@ -185,9 +205,34 @@ PanelWindow {
                         id: part
                         required property string modelData
                         readonly property bool quick: !["mode", "power", "steam", "discord", "claude", "privacy", "vpn", "clean", "sys", "apps", "sec", "git"].includes(modelData) && !modelData.startsWith("app:")
-                        sourceComponent: modelData.startsWith("app:") ? appC : (root.parts[modelData] ?? null)
+                        readonly property string userFile: {
+                            const raw = typeof root.userParts[modelData] === "string" ? root.userParts[modelData].trim() : "";
+                            return /^[^/\\\0]+\.qml$/.test(raw) && !raw.includes("..") ? raw : "";
+                        }
+                        property bool userFailed: false
+                        readonly property bool shown: (!!userFile && !userFailed || modelData.startsWith("app:") || !!root.parts[modelData]) && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched)
+                        function load() {
+                            userFailed = false;
+                            if (userFile) {
+                                sourceComponent = null;
+                                source = Theme.url(`${Theme.riceState}/glyph/bar/${userFile}`);
+                            } else {
+                                source = "";
+                                sourceComponent = modelData.startsWith("app:") ? appC : (root.parts[modelData] ?? null);
+                            }
+                        }
+                        active: shown
+                        visible: shown && status === Loader.Ready && (part.item?.installed ?? true)
+                        Component.onCompleted: load()
+                        onUserFileChanged: load()
                         onLoaded: if (item && item.appKey !== undefined) item.appKey = modelData.slice(4)
-                        visible: !!sourceComponent && (modelData !== "battery" || root.bat.isLaptopBattery) && (modelData !== "privacy" || root.watched) && (part.item?.installed ?? true)
+                        onStatusChanged: {
+                            if (status === Loader.Error && String(source) !== "") {
+                                userFailed = true;
+                                source = "";
+                                sourceComponent = modelData.startsWith("app:") ? appC : (root.parts[modelData] ?? null);
+                            }
+                        }
                         TapHandler { enabled: part.quick; onTapped: root.trayClicked() }
                         HoverHandler { enabled: part.quick; cursorShape: Qt.PointingHandCursor }
                     }
@@ -243,21 +288,32 @@ PanelWindow {
     // steam и discord: видны ли окна, клик — показать или запустить (bar/App.qml)
     Component { id: steamC; App { match: /^steam$/; ids: ["steam", "com.valvesoftware.Steam"]; quitCommand: ["sh", "-c", "pgrep -x steam >/dev/null && exec steam -shutdown"]; command: ["steam"]; glyph: "\u{F04D3}" } }
     Component { id: discordC; App { match: /^(discord|vesktop|equibop|legcord|armcord)$/i; ids: ["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop", "equibop", "io.github.equicord.equibop", "legcord", "app.legcord.Legcord", "armcord"]; procs: ["Discord", "discord", "vesktop", "equibop", "legcord", "armcord"]; command: ["discord"]; glyph: "\u{F066F}" } }
-    // кот RunCat: чем больше cpu, тем быстрее бежит (250 мс на кадр в простое, 50 на полной). cpu опрашивается, пока он в трее;
-    // Binding не в делегате — уничтоженный значение не возвращает. Серый как есть, в светлой теме на белом теряется — чёрный, как buds
+    // кот RunCat: 5-кадровая PNG-лента + sprite.frag (одна загрузка 91 KB текстуры, без декода QMovie/мипмапов и без MultiEffect в светлой теме)
     Component {
         id: catC
-        AnimatedImage {
+        Item {
+            id: catBox
             width: 44
             height: 26
-            source: "runcat.gif"
-            mipmap: true
-            speed: 1 + 4 * SysStats.cpu
-            layer.enabled: Theme.light
-            layer.effect: MultiEffect { brightness: -1 }
+            property int frame: 0
+            Timer {
+                running: root.visible && Rules.moving
+                interval: Math.max(50, Math.round(250 / (1 + 4 * SysStats.cpu)))
+                repeat: true
+                onTriggered: catBox.frame = (catBox.frame + 1) % 5
+            }
+            Image { id: catTex; anchors.fill: parent; opacity: 0; smooth: true; cache: true; source: "runcat.png" }
+            ShaderEffect {
+                anchors.fill: parent
+                readonly property var source: catTex
+                readonly property color tint: Theme.light ? Theme.fg : Theme.fade(Theme.fg, 0.78)
+                readonly property real frame: catBox.frame
+                readonly property real frames: 5
+                fragmentShader: Qt.resolvedUrl("../components/shaders/sprite.frag.qsb")
+            }
         }
     }
-    Binding { target: SysStats; property: "cat"; value: Theme.state.bar.includes("cat") }
+    Binding { target: SysStats; property: "cat"; value: Rules.moving && Theme.state.bar.includes("cat") && Quickshell.screens.some(s => Theme.scr(s.name, "bar")) }
     Binding { target: SysStats; property: "bar"; value: ["temp", "net", "disk", "clean", "sys"].some(k => root.barParts.includes(k)) }
 
     // ---- módulos de sistema, mismo estilo que claude: glifo + cifras Space Mono. Rojo cuando algo se calienta o se llena ----
@@ -435,7 +491,6 @@ PanelWindow {
             id: wf
             width: 20
             height: 18
-            preferredRendererType: Shape.CurveRenderer
             readonly property color ink: root.wifi?.connected ? Theme.fg : Theme.grey
             ShapePath {
                 strokeColor: wf.ink; strokeWidth: 2.2; capStyle: ShapePath.RoundCap; fillColor: "transparent"
@@ -483,11 +538,10 @@ PanelWindow {
             spacing: 8
             readonly property bool ac: !UPower.onBattery
             readonly property bool charging: root.bat.state === UPowerDeviceState.Charging
-            // дыхание шагом 20 кадров/с, как шар в home/Back: анимация гнала бы бар на каждом vsync (120 Гц) все часы
-            // зарядки. Косинус с периодом 2,2 с — те же два InOutSine по 1,1 с
+            // дыхание 10 кадров/с вместо 20/120 Гц и только пока бар виден и включены анимации (Rules.moving)
             property real phase: 0
-            readonly property real pulse: charging ? 0.675 + 0.325 * Math.cos(phase * Math.PI / 1.1) : 1
-            Timer { running: batc.charging; interval: 50; repeat: true; onTriggered: batc.phase = (batc.phase + 0.05) % 2.2; onRunningChanged: batc.phase = 0 }
+            readonly property real pulse: charging && Rules.moving ? 0.675 + 0.325 * Math.cos(phase * Math.PI / 1.1) : 1
+            Timer { running: root.visible && batc.charging && Rules.moving; interval: 100; repeat: true; onTriggered: batc.phase = (batc.phase + 0.1) % 2.2; onRunningChanged: batc.phase = 0 }
             Icon { visible: batc.ac; text: "\u{F140B}"; font.pixelSize: 14 }
             Rectangle {
                 width: root.vert ? 14 : 26
@@ -571,7 +625,8 @@ PanelWindow {
     // Ушёл и с бара, и с карточки — гаснет ----
     property bool batHot: false
     property bool tickHot: false
-    readonly property bool powHot: batHot || tickHot || popHov.hovered
+    property bool popHovered: false
+    readonly property bool powHot: batHot || tickHot || popHovered
     readonly property bool batLow: UPower.onBattery && root.bat.percentage < 0.15
     // карточка встаёт по тому, на что навели (батарея или засечки): сбоку — низом к его низу, сверху — правым краем к его правому;
     // пока видна — не прыгает
@@ -585,7 +640,7 @@ PanelWindow {
     Timer { id: powOpenT; interval: 180; onTriggered: if (root.powHot) root.powOpen = true }
     Timer { id: powCloseT; interval: 300; onTriggered: if (!root.powHot) root.powOpen = false }
     function hm(sec) { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m} m`; }
-    readonly property string batState: root.bat.state === UPowerDeviceState.Charging
+    readonly property string batState: !pop.visible ? "" : root.bat.state === UPowerDeviceState.Charging
         ? "charging" + (root.bat.timeToFull ? ` · full in ${hm(root.bat.timeToFull)}` : "")
         : !UPower.onBattery ? "on ac · full"
         : "on battery" + (root.bat.timeToEmpty ? ` · ${hm(root.bat.timeToEmpty)} left` : "")
@@ -595,13 +650,14 @@ PanelWindow {
         property real t: root.powOpen ? 1 : 0
         Behavior on t { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
         visible: t > 0
+        onVisibleChanged: if (!visible) { root.popHovered = false; root.powPeek = -1; }
         // от внутреннего края пилюли бара с зазором 14; сбоку растёт вверх от popAt, сверху — вниз и влево
         anchor.item: pill
         anchor.rect: root.vert ? Qt.rect(pill.width + 14, root.popAt.y, 1, 1) : Qt.rect(root.popAt.x, pill.height + 14, 1, 1)
         anchor.edges: Edges.Top | Edges.Left
         anchor.gravity: root.vert ? Edges.Top | Edges.Right : Edges.Bottom | Edges.Left
         implicitWidth: Math.ceil(440 * Theme.s)
-        implicitHeight: Math.ceil(card.height * Theme.s)
+        implicitHeight: Math.ceil((popCard.item?.height ?? 320) * Theme.s)
         color: "transparent"
 
         GlassWall {
@@ -613,203 +669,207 @@ PanelWindow {
         }
 
         Stage {
-            Rectangle {
-                id: card
-                width: 440
-                height: body.height + 52
-                radius: Theme.corner(36)
-                color: popGlass.ready ? "transparent" : Theme.surf("bar", false)
-                border { width: popGlass.ready ? 0 : 1; color: Theme.rim("bar") }
-                Glass {
-                    wall: popGlass
-                    part: "bar"
-                    rad: card.radius
-                    rx: root.vert ? 92 : Math.max(14, root.popAt.x + 14 - card.width)
-                    ry: root.vert ? Math.max(14, root.popAt.y + 14 - card.height) : 92
-                    sw: root.screenW
-                    sh: root.screenH
-                }
-                opacity: pop.t
-                transform: Translate { x: root.vert ? -16 * (1 - pop.t) : 0; y: root.vert ? 0 : -16 * (1 - pop.t) }
-                HoverHandler { id: popHov }
-
-                Column {
-                    id: body
-                    x: 26
-                    y: 26
-                    width: parent.width - 52
-                    spacing: 18
-
-                    Row {
-                        spacing: 14
-                        Num { text: Math.round(root.bat.percentage * 100); font.pixelSize: 72 }
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-                            Lb { text: "% battery"; color: Theme.fg }
-                            Lb { text: root.batState }
-                        }
+            Loader {
+                id: popCard
+                active: pop.visible
+                sourceComponent: Rectangle {
+                    id: card
+                    width: 440
+                    height: body.height + 52
+                    radius: Theme.corner(36)
+                    color: popGlass.ready ? "transparent" : Theme.surf("bar", false)
+                    border { width: popGlass.ready ? 0 : 1; color: Theme.rim("bar") }
+                    Glass {
+                        wall: popGlass
+                        part: "bar"
+                        rad: card.radius
+                        rx: root.vert ? 92 : Math.max(14, root.popAt.x + 14 - card.width)
+                        ry: root.vert ? Math.max(14, root.popAt.y + 14 - card.height) : 92
+                        sw: root.screenW
+                        sh: root.screenH
                     }
-                    Seg { width: parent.width; height: 6; n: 24; f: root.bat.percentage; on: root.batLow ? Theme.red : Theme.fg }
+                    opacity: pop.t
+                    transform: Translate { x: root.vert ? -16 * (1 - pop.t) : 0; y: root.vert ? 0 : -16 * (1 - pop.t) }
+                    HoverHandler { onHoveredChanged: root.popHovered = hovered }
 
-                    // historial: línea de carga (1 h / 24 h) o potencia real por segundo (live); el tramo cargando va relleno
-                    Row {
-                        topPadding: 6
-                        spacing: 16
-                        Repeater {
-                            model: ["live", "1 h", "24 h"]
-                            Lb {
-                                required property int index
-                                required property string modelData
-                                text: modelData
-                                color: root.histRange === index ? Theme.fg : Theme.mute
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.histRange = index }
-                            }
-                        }
-                        Lb {
-                            visible: root.histRange === 0
-                            text: Battery.watts > 0 ? `+${Battery.watts.toFixed(1)} W` : Battery.watts < 0 ? `${Battery.watts.toFixed(1)} W` : Battery.status.toLowerCase()
-                            color: Theme.fg
-                        }
-                    }
-                    Item {
-                        id: chart
-                        width: parent.width
-                        height: 96
-                        HoverHandler { id: hh; cursorShape: Qt.CrossCursor }
-                        // muestra más cercana al cursor (null si no hay una a menos de un hueco de distancia)
-                        readonly property var hit: {
-                            const d = hist.pts;
-                            if (!hh.hovered || d.length < 1) return null;
-                            const t = Date.now() / 1000 - hist.win * (1 - hh.point.position.x / width);
-                            let b = null, bd = Infinity;
-                            for (const x of d) { const dd = Math.abs(x[0] - t); if (dd < bd) { bd = dd; b = x; } }
-                            return bd <= (hist.rng === 0 ? 5 : hist.rng === 1 ? 120 : 300) ? b : null;
-                        }
-                        readonly property real hx: hit ? width - (Date.now() / 1000 - hit[0]) / hist.win * width : 0
-                        readonly property real hv: hit ? (hist.rng === 0 ? Math.abs(hit[1]) / hist.yTop : hit[1]) : 0
-                        Canvas {
-                            id: hist
-                            anchors.fill: parent
-                            readonly property int rng: root.histRange
-                            readonly property real win: rng === 0 ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span
-                            property real yTop: 10   // fondo de escala en W (live)
-                            readonly property var pts: rng === 0 ? BatteryHistory.live : BatteryHistory.samples
-                            readonly property color lineC: root.batLow ? Theme.red : Theme.fg
-                            onPtsChanged: requestPaint()
-                            onRngChanged: requestPaint()
-                            onLineCChanged: requestPaint()
-                            onWidthChanged: requestPaint()
-                            Connections { target: root; function onPowOpenChanged() { if (root.powOpen) hist.requestPaint(); } }
-                            onPaint: {
-                                const g = getContext("2d"), w = width, h = height;
-                                g.reset();
-                                const live = rng === 0;
-                                const span = live ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span;
-                                const gap = live ? 5 : 300;   // un hueco mayor (apagado, suspensión) corta la línea
-                                const t1 = Date.now() / 1000, t0 = t1 - span;
-                                const d = pts.filter(x => x[0] >= t0 - 120);
-                                // live: eje en W (|potencia|, mínimo 10 W); resto: 0…100 %
-                                let top = 1;
-                                if (live) { top = 10; for (const x of d) top = Math.max(top, Math.ceil(Math.abs(x[1]) / 5) * 5); }
-                                const V = x => live ? Math.abs(x[1]) / top : x[1];
-                                const X = t => (t - t0) / span * w, Y = p => h - 2 - p * (h - 4);
-                                g.strokeStyle = Theme.s3; g.lineWidth = 1;
-                                for (const p of [0, 0.5, 1]) { g.beginPath(); g.moveTo(0, Math.round(Y(p)) + 0.5); g.lineTo(w, Math.round(Y(p)) + 0.5); g.stroke(); }
-                                if (d.length < 2) return;
-                                const chg = x => live ? x[1] > 0 : x[2];
-                                g.fillStyle = Qt.rgba(lineC.r, lineC.g, lineC.b, 0.18);
-                                for (let i = 1; i < d.length; i++) {
-                                    if (!chg(d[i]) || d[i][0] - d[i - 1][0] > gap) continue;
-                                    g.beginPath();
-                                    g.moveTo(X(d[i - 1][0]), h); g.lineTo(X(d[i - 1][0]), Y(V(d[i - 1])));
-                                    g.lineTo(X(d[i][0]), Y(V(d[i]))); g.lineTo(X(d[i][0]), h);
-                                    g.closePath(); g.fill();
-                                }
-                                g.strokeStyle = lineC; g.lineWidth = 2; g.lineJoin = "round";
-                                g.beginPath();
-                                for (let i = 0; i < d.length; i++) {
-                                    const x = X(d[i][0]), y = Y(V(d[i]));
-                                    if (i === 0 || d[i][0] - d[i - 1][0] > gap) g.moveTo(x, y); else g.lineTo(x, y);
-                                }
-                                g.stroke();
-                                if (live) yTop = top;
-                                if (live) { g.fillStyle = Theme.mute; g.font = "10px monospace"; g.fillText(top + " W", 2, 11); }
-                            }
-                        }
-                        // cursor: línea vertical, punto sobre la curva y lectura (hora · valor)
-                        Rectangle { visible: chart.hit !== null; x: Math.round(chart.hx); width: 1; height: parent.height; color: Theme.mute }
-                        Rectangle {
-                            visible: chart.hit !== null
-                            width: 8; height: 8; radius: 4
-                            x: chart.hx - 4
-                            y: parent.height - 2 - chart.hv * (parent.height - 4) - 4
-                            color: hist.lineC
-                        }
-                        Lb {
-                            visible: chart.hit !== null
-                            px: 10
-                            color: Theme.fg
-                            x: Math.max(0, Math.min(chart.width - width, chart.hx - width / 2))
-                            y: -16
-                            text: !chart.hit ? "" : Qt.formatDateTime(new Date(chart.hit[0] * 1000), hist.rng === 0 ? "hh:mm:ss" : "hh:mm")
-                                + " · " + (hist.rng === 0 ? `${chart.hit[1] > 0 ? "+" : ""}${chart.hit[1].toFixed(1)} W`
-                                    : `${Math.round(chart.hit[1] * 100)} %${chart.hit[2] ? " ⚡" : ""}`)
-                        }
-                        Lb { anchors { left: parent.left; bottom: parent.bottom; bottomMargin: -16 } text: root.histRange === 0 ? "5 min" : root.histRange === 1 ? "1 h" : "24 h"; px: 10; color: Theme.mute }
-                        Lb { anchors { right: parent.right; bottom: parent.bottom; bottomMargin: -16 } text: "now"; px: 10; color: Theme.mute }
-                    }
-                    Item { width: 1; height: 4 }
+                    Column {
+                        id: body
+                        x: 26
+                        y: 26
+                        width: parent.width - 52
+                        spacing: 18
 
-                    Lb { topPadding: 6; text: "power mode" }
-                    Row {
-                        spacing: (body.width - Rules.modeCount * 80) / Math.max(1, Rules.modeCount - 1)
-                        Repeater {
-                            model: Rules.modeCount
+                        Row {
+                            spacing: 14
+                            Num { text: Math.round(root.bat.percentage * 100); font.pixelSize: 72 }
                             Column {
-                                id: mo
-                                required property int index
-                                readonly property bool on: Rules.mode === index
-                                spacing: 10
-                                Rectangle {
-                                    width: 80
-                                    height: 80
-                                    radius: 40
-                                    color: mo.on ? Theme.fg : moHov.hovered ? Theme.s3 : Theme.tile("bar")
-                                    Behavior on color { ColorAnimation { duration: Theme.t } }
-                                    // засечки: сколько горит — такая сила
-                                    Row {
-                                        anchors.centerIn: parent
-                                        spacing: 4
-                                        Repeater {
-                                            model: 4
-                                            Rectangle {
-                                                required property int index
-                                                anchors.bottom: parent.bottom
-                                                width: 5
-                                                height: 8 + index * 6
-                                                radius: 2.5
-                                                color: index <= mo.index ? (mo.on ? Theme.ink : Theme.fg) : (mo.on ? Theme.mute : Theme.s3)
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                Lb { text: "% battery"; color: Theme.fg }
+                                Lb { text: root.batState }
+                            }
+                        }
+                        Seg { width: parent.width; height: 6; n: 24; f: root.bat.percentage; on: root.batLow ? Theme.red : Theme.fg }
+
+                        // historial: línea de carga (1 h / 24 h) o potencia real por segundo (live); el tramo cargando va relleno
+                        Row {
+                            topPadding: 6
+                            spacing: 16
+                            Repeater {
+                                model: ["live", "1 h", "24 h"]
+                                Lb {
+                                    required property int index
+                                    required property string modelData
+                                    text: modelData
+                                    color: root.histRange === index ? Theme.fg : Theme.mute
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.histRange = index }
+                                }
+                            }
+                            Lb {
+                                visible: root.histRange === 0
+                                text: Battery.watts > 0 ? `+${Battery.watts.toFixed(1)} W` : Battery.watts < 0 ? `${Battery.watts.toFixed(1)} W` : Battery.status.toLowerCase()
+                                color: Theme.fg
+                            }
+                        }
+                        Item {
+                            id: chart
+                            width: parent.width
+                            height: 96
+                            HoverHandler { id: hh; cursorShape: Qt.CrossCursor }
+                            // muestra más cercana al cursor (null si no hay una a menos de un hueco de distancia)
+                            readonly property var hit: {
+                                const d = hist.pts;
+                                if (!hh.hovered || d.length < 1) return null;
+                                const t = Date.now() / 1000 - hist.win * (1 - hh.point.position.x / width);
+                                let b = null, bd = Infinity;
+                                for (const x of d) { const dd = Math.abs(x[0] - t); if (dd < bd) { bd = dd; b = x; } }
+                                return bd <= (hist.rng === 0 ? 5 : hist.rng === 1 ? 120 : 300) ? b : null;
+                            }
+                            readonly property real hx: hit ? width - (Date.now() / 1000 - hit[0]) / hist.win * width : 0
+                            readonly property real hv: hit ? (hist.rng === 0 ? Math.abs(hit[1]) / hist.yTop : hit[1]) : 0
+                            Canvas {
+                                id: hist
+                                anchors.fill: parent
+                                readonly property int rng: root.histRange
+                                readonly property real win: rng === 0 ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span
+                                property real yTop: 10   // fondo de escala en W (live)
+                                readonly property var pts: rng === 0 ? BatteryHistory.live : BatteryHistory.samples
+                                readonly property color lineC: root.batLow ? Theme.red : Theme.fg
+                                onPtsChanged: requestPaint()
+                                onRngChanged: requestPaint()
+                                onLineCChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                Connections { target: root; function onPowOpenChanged() { if (root.powOpen) hist.requestPaint(); } }
+                                onPaint: {
+                                    const g = getContext("2d"), w = width, h = height;
+                                    g.reset();
+                                    const live = rng === 0;
+                                    const span = live ? BatteryHistory.liveSpan : rng === 1 ? 3600 : BatteryHistory.span;
+                                    const gap = live ? 5 : 300;   // un hueco mayor (apagado, suspensión) corta la línea
+                                    const t1 = Date.now() / 1000, t0 = t1 - span;
+                                    const d = pts.filter(x => x[0] >= t0 - 120);
+                                    // live: eje en W (|potencia|, mínimo 10 W); resto: 0…100 %
+                                    let top = 1;
+                                    if (live) { top = 10; for (const x of d) top = Math.max(top, Math.ceil(Math.abs(x[1]) / 5) * 5); }
+                                    const V = x => live ? Math.abs(x[1]) / top : x[1];
+                                    const X = t => (t - t0) / span * w, Y = p => h - 2 - p * (h - 4);
+                                    g.strokeStyle = Theme.s3; g.lineWidth = 1;
+                                    for (const p of [0, 0.5, 1]) { g.beginPath(); g.moveTo(0, Math.round(Y(p)) + 0.5); g.lineTo(w, Math.round(Y(p)) + 0.5); g.stroke(); }
+                                    if (d.length < 2) return;
+                                    const chg = x => live ? x[1] > 0 : x[2];
+                                    g.fillStyle = Qt.rgba(lineC.r, lineC.g, lineC.b, 0.18);
+                                    for (let i = 1; i < d.length; i++) {
+                                        if (!chg(d[i]) || d[i][0] - d[i - 1][0] > gap) continue;
+                                        g.beginPath();
+                                        g.moveTo(X(d[i - 1][0]), h); g.lineTo(X(d[i - 1][0]), Y(V(d[i - 1])));
+                                        g.lineTo(X(d[i][0]), Y(V(d[i]))); g.lineTo(X(d[i][0]), h);
+                                        g.closePath(); g.fill();
+                                    }
+                                    g.strokeStyle = lineC; g.lineWidth = 2; g.lineJoin = "round";
+                                    g.beginPath();
+                                    for (let i = 0; i < d.length; i++) {
+                                        const x = X(d[i][0]), y = Y(V(d[i]));
+                                        if (i === 0 || d[i][0] - d[i - 1][0] > gap) g.moveTo(x, y); else g.lineTo(x, y);
+                                    }
+                                    g.stroke();
+                                    if (live) yTop = top;
+                                    if (live) { g.fillStyle = Theme.mute; g.font = "10px monospace"; g.fillText(top + " W", 2, 11); }
+                                }
+                            }
+                            // cursor: línea vertical, punto sobre la curva y lectura (hora · valor)
+                            Rectangle { visible: chart.hit !== null; x: Math.round(chart.hx); width: 1; height: parent.height; color: Theme.mute }
+                            Rectangle {
+                                visible: chart.hit !== null
+                                width: 8; height: 8; radius: 4
+                                x: chart.hx - 4
+                                y: parent.height - 2 - chart.hv * (parent.height - 4) - 4
+                                color: hist.lineC
+                            }
+                            Lb {
+                                visible: chart.hit !== null
+                                px: 10
+                                color: Theme.fg
+                                x: Math.max(0, Math.min(chart.width - width, chart.hx - width / 2))
+                                y: -16
+                                text: !chart.hit ? "" : Qt.formatDateTime(new Date(chart.hit[0] * 1000), hist.rng === 0 ? "hh:mm:ss" : "hh:mm")
+                                    + " · " + (hist.rng === 0 ? `${chart.hit[1] > 0 ? "+" : ""}${chart.hit[1].toFixed(1)} W`
+                                        : `${Math.round(chart.hit[1] * 100)} %${chart.hit[2] ? " ⚡" : ""}`)
+                            }
+                            Lb { anchors { left: parent.left; bottom: parent.bottom; bottomMargin: -16 } text: root.histRange === 0 ? "5 min" : root.histRange === 1 ? "1 h" : "24 h"; px: 10; color: Theme.mute }
+                            Lb { anchors { right: parent.right; bottom: parent.bottom; bottomMargin: -16 } text: "now"; px: 10; color: Theme.mute }
+                        }
+                        Item { width: 1; height: 4 }
+
+                        Lb { topPadding: 6; text: "power mode" }
+                        Row {
+                            spacing: (body.width - Rules.modeCount * 80) / Math.max(1, Rules.modeCount - 1)
+                            Repeater {
+                                model: Rules.modeCount
+                                Column {
+                                    id: mo
+                                    required property int index
+                                    readonly property bool on: Rules.mode === index
+                                    spacing: 10
+                                    Rectangle {
+                                        width: 80
+                                        height: 80
+                                        radius: 40
+                                        color: mo.on ? Theme.fg : moHov.hovered ? Theme.s3 : Theme.tile("bar")
+                                        Behavior on color { ColorAnimation { duration: Theme.t } }
+                                        // засечки: сколько горит — такая сила
+                                        Row {
+                                            anchors.centerIn: parent
+                                            spacing: 4
+                                            Repeater {
+                                                model: 4
+                                                Rectangle {
+                                                    required property int index
+                                                    anchors.bottom: parent.bottom
+                                                    width: 5
+                                                    height: 8 + index * 6
+                                                    radius: 2.5
+                                                    color: index <= mo.index ? (mo.on ? Theme.ink : Theme.fg) : (mo.on ? Theme.mute : Theme.s3)
+                                                }
                                             }
                                         }
+                                        HoverHandler {
+                                            id: moHov
+                                            cursorShape: Qt.PointingHandCursor
+                                            onHoveredChanged: if (hovered) root.powPeek = mo.index; else if (root.powPeek === mo.index) root.powPeek = -1
+                                        }
+                                        TapHandler { onTapped: Rules.setMode(mo.index) }
                                     }
-                                    HoverHandler {
-                                        id: moHov
-                                        cursorShape: Qt.PointingHandCursor
-                                        onHoveredChanged: if (hovered) root.powPeek = mo.index; else if (root.powPeek === mo.index) root.powPeek = -1
-                                    }
-                                    TapHandler { onTapped: Rules.setMode(mo.index) }
+                                    Lb { anchors.horizontalCenter: parent.horizontalCenter; text: mo.index === 3 ? "max" : Rules.modes[mo.index].name; color: mo.on ? Theme.fg : Theme.grey }
                                 }
-                                Lb { anchors.horizontalCenter: parent.horizontalCenter; text: mo.index === 3 ? "max" : Rules.modes[mo.index].name; color: mo.on ? Theme.fg : Theme.grey }
                             }
                         }
-                    }
-                    Lb {
-                        readonly property int i: root.powPeek >= 0 ? root.powPeek : Rules.mode
-                        width: parent.width
-                        elide: Text.ElideRight
-                        text: `${Rules.modes[i].what} · ${i === 0 ? Rules.rates[0] : Rules.refreshHz} hz`
+                        Lb {
+                            readonly property int i: root.powPeek >= 0 ? root.powPeek : Rules.mode
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: `${Rules.modes[i].what} · ${i === 0 ? Rules.rates[0] : Rules.refreshHz} hz`
+                        }
                     }
                 }
             }
