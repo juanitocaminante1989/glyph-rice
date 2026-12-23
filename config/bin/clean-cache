@@ -1,0 +1,35 @@
+#!/bin/sh
+# Limpia cachés de paquetes y avisa de lo liberado. Lo lanza el botón «clean cache» de la barra de Glyph.
+#   · pacman: deja la última versión de cada paquete y borra las de paquetes ya desinstalados (root, vía pkexec/polkit)
+#   · yay / paru: vacía ~/.cache/yay y ~/.cache/paru (fuentes y builds de AUR)
+# Uso: clean-cache [--dry-run]   (no borra nada, solo cuenta lo que liberaría)
+
+dry=0
+[ "$1" = "--dry-run" ] && dry=1
+
+used() { df --output=used -B1 / | tail -1 | tr -d ' '; }
+human() { numfmt --to=iec --suffix=B "$1" 2>/dev/null || echo "$1 B"; }
+
+if [ "$dry" = 1 ]; then
+    paccache -dk1 2>&1 | tail -2
+    du -sh "$HOME/.cache/yay" "$HOME/.cache/paru" 2>/dev/null
+    exit 0
+fi
+
+before=$(used)
+
+# paccache -r necesita root: pkexec pide la contraseña con el agente de polkit (polkit-gnome)
+if ! pkexec sh -c 'paccache -rk1 && paccache -ruk0'; then
+    notify-send -a glyph -u critical "Limpiar caché" "Cancelado o sin permisos: no se ha borrado la caché de pacman"
+    exit 1
+fi
+
+for d in "$HOME/.cache/yay" "$HOME/.cache/paru"; do
+    [ -d "$d" ] && find "$d" -mindepth 1 -delete 2>/dev/null
+done
+
+sync
+after=$(used)
+freed=$((before - after))
+[ "$freed" -lt 0 ] && freed=0
+notify-send -a glyph "Caché limpiada" "Liberado: $(human "$freed")"
