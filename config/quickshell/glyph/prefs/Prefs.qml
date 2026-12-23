@@ -573,89 +573,117 @@ PanelWindow {
                 columnSpacing: 200
                 rowSpacing: 40
 
-                Rectangle {
-                    id: col
-                    readonly property int n: Math.max(1, Theme.state.bar.length)
-                    width: bar.onTop ? n * 104 + 20 : 88
-                    height: bar.onTop ? 116 : n * 68 + 20
-                    radius: Theme.corner(bar.onTop ? 40 : 44)
-                    color: Theme.s1
-                    border { width: 1; color: col.activeFocus ? Theme.fg : Theme.s2 }
-                    Behavior on width { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                    Behavior on height { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
-                    activeFocusOnTab: true
-                    Keys.onPressed: e => {
-                        const c = root.nav(e, "bar", bar.cur, Theme.bars);
-                        if (c < 0) return;
-                        bar.cur = c;
-                        e.accepted = true;
+                // el mock de la barra se sale de la pantalla con muchos iconos: arriba, scroll horizontal (rueda, arrastre en vacío, o sigue al cursor)
+                Flickable {
+                    id: colFlick
+                    width: bar.onTop ? Math.min(col.width, 1100) : col.width
+                    height: col.height
+                    contentWidth: col.width
+                    contentHeight: col.height
+                    interactive: bar.onTop && col.width > width
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+                    function reveal() {
+                        if (!bar.onTop) return;
+                        const x = 10 + bar.cur * bar.step;
+                        if (x - 10 < contentX) contentX = Math.max(0, x - 10);
+                        else if (x + 94 > contentX + width) contentX = Math.min(contentWidth - width, x + 94 - width);
                     }
+                    Connections { target: bar; function onCurChanged() { colFlick.reveal() } }
+                    ScrollEdges { flick: colFlick; parent: colFlick; tone: Theme.s1; visible: bar.onTop }
+                    WheelHandler {
+                        enabled: bar.onTop
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onWheel: e => {
+                            const d = Math.abs(e.angleDelta.x) > Math.abs(e.angleDelta.y) ? e.angleDelta.x : e.angleDelta.y;
+                            colFlick.contentX = Math.max(0, Math.min(colFlick.contentWidth - colFlick.width, colFlick.contentX - d));
+                        }
+                    }
+                    Rectangle {
+                        id: col
+                        readonly property int n: Math.max(1, Theme.state.bar.length)
+                        width: bar.onTop ? n * 104 + 20 : 88
+                        height: bar.onTop ? 116 : n * 68 + 20
+                        radius: Theme.corner(bar.onTop ? 40 : 44)
+                        color: Theme.s1
+                        border { width: 1; color: col.activeFocus ? Theme.fg : Theme.s2 }
+                        Behavior on width { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        Behavior on height { NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+                        activeFocusOnTab: true
+                        Keys.onPressed: e => {
+                            const c = root.nav(e, "bar", bar.cur, Theme.bars);
+                            if (c < 0) return;
+                            bar.cur = c;
+                            e.accepted = true;
+                        }
 
-                    Lb { visible: !Theme.state.bar.length; anchors.centerIn: parent; text: "empty"; px: 10 }
-                    Repeater {
-                        model: Theme.state.bar
-                        Item {
-                            id: bs
-                            required property string modelData
-                            required property int index
-                            readonly property bool on: bar.cur === index
-                            readonly property bool hot: on && col.activeFocus
-                            readonly property int slot: bar.from < 0 ? index
-                                : index > bar.from && index <= bar.to ? index - 1
-                                : index < bar.from && index >= bar.to ? index + 1 : index
-                            // место вдоль бара: за курсором, пока тянут
-                            property real pos: bd.active ? bar.at : 10 + slot * bar.step
-                            Behavior on pos {
-                                enabled: !bd.active
-                                NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide }
-                            }
-                            x: bar.onTop ? pos : 0
-                            y: bar.onTop ? 0 : pos
-                            width: bar.onTop ? 104 : col.width
-                            height: bar.onTop ? col.height : 68
-                            z: bd.active ? 1 : 0
-
-                            Rectangle {
-                                id: bdot
-                                x: (parent.width - width) / 2
-                                y: bar.onTop ? 18 : (parent.height - height) / 2
-                                width: 52
-                                height: 52
-                                radius: 26
-                                color: bs.hot ? Theme.fg : Theme.s2
-                                border { width: bs.on && !bs.hot ? 1 : 0; color: Theme.fg }
-                                Icon { anchors.centerIn: parent; text: root.icons[bs.modelData] ?? ""; font.pixelSize: 22; color: bs.hot ? Theme.ink : Theme.fg }
-                            }
-                            Lb {
-                                x: bar.onTop ? (parent.width - width) / 2 : parent.width + 24
-                                y: bar.onTop ? bdot.y + bdot.height + 10 : (parent.height - height) / 2
-                                text: bs.modelData
-                                px: 10
-                                color: bs.on ? Theme.fg : Theme.grey
-                            }
-                            TapHandler {
-                                onTapped: {
-                                    col.forceActiveFocus();
-                                    bar.cur = bar.cur === bs.index ? root.cycle("bar", bs.index, Theme.bars) : bs.index;
+                        Lb { visible: !Theme.state.bar.length; anchors.centerIn: parent; text: "empty"; px: 10 }
+                        Repeater {
+                            model: Theme.state.bar
+                            Item {
+                                id: bs
+                                required property string modelData
+                                required property int index
+                                readonly property bool on: bar.cur === index
+                                readonly property bool hot: on && col.activeFocus
+                                readonly property int slot: bar.from < 0 ? index
+                                    : index > bar.from && index <= bar.to ? index - 1
+                                    : index < bar.from && index >= bar.to ? index + 1 : index
+                                // место вдоль бара: за курсором, пока тянут
+                                property real pos: bd.active ? bar.at : 10 + slot * bar.step
+                                Behavior on pos {
+                                    enabled: !bd.active
+                                    NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide }
                                 }
-                            }
-                            DragHandler {
-                                id: bd
-                                target: null
-                                xAxis.enabled: bar.onTop
-                                yAxis.enabled: !bar.onTop
-                                onActiveTranslationChanged: bar.d = (bar.onTop ? activeTranslation.x : activeTranslation.y) / Theme.s
-                                onActiveChanged: {
-                                    if (active) {
-                                        bar.cur = bs.index;
-                                        bar.from = bs.index;
-                                        return;
+                                x: bar.onTop ? pos : 0
+                                y: bar.onTop ? 0 : pos
+                                width: bar.onTop ? 104 : col.width
+                                height: bar.onTop ? col.height : 68
+                                z: bd.active ? 1 : 0
+
+                                Rectangle {
+                                    id: bdot
+                                    x: (parent.width - width) / 2
+                                    y: bar.onTop ? 18 : (parent.height - height) / 2
+                                    width: 52
+                                    height: 52
+                                    radius: 26
+                                    color: bs.hot ? Theme.fg : Theme.s2
+                                    border { width: bs.on && !bs.hot ? 1 : 0; color: Theme.fg }
+                                    Icon { anchors.centerIn: parent; text: root.icons[bs.modelData] ?? ""; font.pixelSize: 22; color: bs.hot ? Theme.ink : Theme.fg }
+                                }
+                                Lb {
+                                    x: bar.onTop ? (parent.width - width) / 2 : parent.width + 24
+                                    y: bar.onTop ? bdot.y + bdot.height + 10 : (parent.height - height) / 2
+                                    text: bs.modelData
+                                    px: 10
+                                    color: bs.on ? Theme.fg : Theme.grey
+                                }
+                                TapHandler {
+                                    onTapped: {
+                                        col.forceActiveFocus();
+                                        bar.cur = bar.cur === bs.index ? root.cycle("bar", bs.index, Theme.bars) : bs.index;
                                     }
-                                    const from = bar.from, to = bar.to;
-                                    Qt.callLater(() => {
-                                        bar.from = -1;
-                                        bar.cur = root.move("bar", from, to);
-                                    });
+                                }
+                                DragHandler {
+                                    id: bd
+                                    target: null
+                                    xAxis.enabled: bar.onTop
+                                    yAxis.enabled: !bar.onTop
+                                    onActiveTranslationChanged: bar.d = (bar.onTop ? activeTranslation.x : activeTranslation.y) / Theme.s
+                                    onActiveChanged: {
+                                        if (active) {
+                                            bar.cur = bs.index;
+                                            bar.from = bs.index;
+                                            return;
+                                        }
+                                        const from = bar.from, to = bar.to;
+                                        Qt.callLater(() => {
+                                            bar.from = -1;
+                                            bar.cur = root.move("bar", from, to);
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -714,14 +742,40 @@ PanelWindow {
                 }
             }
 
-            Tray {
-                id: barTray
-                // lo que el usuario ya tenía puesto y ya no está en la paleta (wifi, mode…) se sigue pudiendo quitar
-                ids: Theme.bars.concat(Theme.state.bar.filter(k => !Theme.bars.includes(k)))
-                tags: root.barTags
-                icons: root.icons
-                used: Theme.state.bar
-                onToggled: key => bar.cur = root.flip("bar", key, bar.cur)
+            // demasiados iconos para una fila: scroll horizontal (rueda, arrastre o ←→ en la bandeja)
+            Flickable {
+                id: barFlick
+                width: 1100
+                height: barTray.height + 4
+                contentWidth: barTray.width
+                contentHeight: barTray.height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                Behavior on contentX { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                ScrollEdges { flick: barFlick; parent: barFlick }
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: e => {
+                        const d = Math.abs(e.angleDelta.x) > Math.abs(e.angleDelta.y) ? e.angleDelta.x : e.angleDelta.y;
+                        barFlick.contentX = Math.max(0, Math.min(barFlick.contentWidth - barFlick.width, barFlick.contentX - d));
+                    }
+                }
+                Tray {
+                    id: barTray
+                    wrap: false
+                    // lo que el usuario ya tenía puesto y ya no está en la paleta (wifi, mode…) se sigue pudiendo quitar
+                    ids: Theme.bars.concat(Theme.state.bar.filter(k => !Theme.bars.includes(k)))
+                    tags: root.barTags
+                    icons: root.icons
+                    used: Theme.state.bar
+                    onToggled: key => bar.cur = root.flip("bar", key, bar.cur)
+                    onCursorMoved: {
+                        const x = cur * 100;
+                        if (x < barFlick.contentX) barFlick.contentX = x;
+                        else if (x + 100 > barFlick.contentX + barFlick.width) barFlick.contentX = x + 100 - barFlick.width;
+                    }
+                }
             }
         }
 
