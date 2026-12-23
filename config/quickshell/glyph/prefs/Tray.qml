@@ -8,9 +8,10 @@ import qs.components
 Grid {
     id: root
 
-    columns: Math.ceil(ids.length / Math.ceil(ids.length * 100 / 1100))
+    columns: wrap ? Math.ceil(ids.length / Math.ceil(ids.length * 100 / 1100)) : Math.max(1, ids.length)
     rowSpacing: 20
 
+    property bool wrap: true     // false: una sola fila, para meter en un Flickable horizontal
     property var ids: []
     property var icons: ({})
     property var used: []
@@ -19,6 +20,7 @@ Grid {
     property var tags: ({})      // id → sección, debajo del nombre
     property int cur: 0
     signal toggled(string key)
+    signal cursorMoved()
 
     readonly property var searchItems: ids.map(id => [id, () => focusEntry(id)])
     function focusEntry(key) {
@@ -26,6 +28,7 @@ Grid {
         if (index < 0) return;
         cur = index;
         forceActiveFocus();
+        cursorMoved();
     }
 
     activeFocusOnTab: true
@@ -35,6 +38,7 @@ Grid {
         else if (e.key === Qt.Key_Right) cur = (cur + 1) % n;
         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) toggled(ids[cur]);
         else return;
+        cursorMoved();
         e.accepted = true;
     }
 
