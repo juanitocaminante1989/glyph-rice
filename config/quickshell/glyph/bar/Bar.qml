@@ -354,7 +354,7 @@ PanelWindow {
             HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: { root.secBarHot = hovered; root.secAt = sc.mapToItem(pill, sc.width, sc.height); } Component.onDestruction: root.secBarHot = false }
         }
     }
-    // git: rama y cambios del repo de la ventana con foco (services/Dev). Gris limpio, blanco con cambios, apagado sin repo
+    // git: rama y cambios del repo de la ventana con foco, solo si es del usuario (services/Dev). Gris limpio, blanco con cambios, oculto sin repo
     property bool gitBarHot: false
     property point gitAt
     Binding { target: Dev; property: "watch"; value: root.barParts.includes("git") }
@@ -1032,7 +1032,7 @@ PanelWindow {
         barHot: root.gitBarHot
         at: root.gitAt
         cw: 400
-        Lb { visible: Dev.repo === ""; text: "no git repo in the focused window"; px: 10 }
+        Lb { visible: Dev.repo === ""; text: "no git repo of yours in the focused window"; px: 10 }
         Column {
             visible: Dev.repo !== ""
             width: parent.width
