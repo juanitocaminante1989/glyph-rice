@@ -13,6 +13,8 @@ import QtQuick
 //      el resto   → ruta en el título, nombre de un repo conocido en el título y, si el proceso solo tiene esa ventana
 //                   (si no, no se sabe de cuál es), su terminal integrada, los archivos de sus argumentos y su cwd
 //    Si la ventana no está en ningún repo, la pieza se oculta
+//  · privacidad: tampoco se enseña un repo ajeno. Es del usuario (`ownRepo`) si firmó algún commit con su correo global
+//    (o el noreply de su cuenta de gh), si un remoto es de su cuenta de GitHub o si es un repo local aún sin commits
 //  · seguridad: git obedece el .git/config del repo, que puede traer comandos (un zip ajeno con su .git). Aquí git corre solo,
 //    sin que nadie lo pida: toda llamada automática lleva `safeEnv`, y `git status` no se ejecuta si el repo define filtros
 //  · CI: último run de `gh run list` (si gh está y el repo es de GitHub), solo con la tarjeta abierta, caché de 90 s
@@ -216,12 +218,46 @@ Singleton {
         repo = ""; branch = ""; upstream = ""; ahead = 0; behind = 0; staged = 0; modified = 0; untracked = 0; conflicts = 0;
         stash = 0; guarded = false; subject = ""; when = ""; ci = ""; ciName = "";
     }
+    // se ejecuta ya en la raíz del repo; falla si el repo no es del usuario. La identidad sale solo de la
+    // configuración global y de la sesión de gh (se pregunta cada vez: la cuenta puede cambiar):
+    // el .git/config de un repo ajeno no puede decidir quién es el usuario
+    readonly property string ownRepo: `
+        own_repo() {
+            login=$(gh config get -h github.com user 2>/dev/null)
+            email=$(git config --global --includes user.email)
+            if [ "$login" ]; then
+                git config --local --get-regexp '^remote\\..*\\.url$' 2>/dev/null | cut -d' ' -f2- |
+                    grep -qiE "^((https?|ssh)://)?([^/@]*@)?github\\.com(:[0-9]+)?[:/]+$login/" && return 0
+            fi
+            [ -z "$(git remote)" ] && [ -z "$(git rev-list -n1 --all)" ] && return 0
+            set --
+            [ "$email" ] && set -- "--author=<$email>"
+            [ "$login" ] && set -- "$@" "--author=+$login@users.noreply.github.com>" "--author=<$login@users.noreply.github.com>"
+            [ $# -gt 0 ] || return 1
+            # sin coincidencias se recorre toda la historia: el resultado se guarda hasta que cambien las ramas o la identidad
+            head=$(git rev-parse -q --verify HEAD) && set -- "$@" HEAD
+            dir=$XDG_RUNTIME_DIR/glyph-git-own
+            key=$dir/$({ echo "$PWD $head $email $login"; git for-each-ref --format='%(objectname)' refs/heads refs/remotes; } | cksum | tr ' ' -)
+            [ "$XDG_RUNTIME_DIR" ] && [ -f "$key" ] && { [ "$(cat "$key")" = 1 ]; return; }
+            found=0
+            # sin --all: un stash hecho en un clon ajeno no lo convierte en propio
+            [ "$(git log --no-mailmap -1 --format=%H -F -i "$@" --branches --remotes -- 2>/dev/null)" ] && found=1
+            [ "$XDG_RUNTIME_DIR" ] && mkdir -p "$dir" && echo $found > "$key"
+            [ $found = 1 ]
+        }
+    `
+
+    property string checking: ""    // carpeta que está mirando gitP: repetir la llamada reiniciaría un recorrido largo
     function gitAt(dir) {
         if (!dir) return clear();
+        if (gitP.running && dir === checking) return;
+        checking = dir;
         gitP.exec(["sh", "-c", [
+            ownRepo,
             "cd \"$1\" 2>/dev/null || exit 1",
             "r=$(git rev-parse --show-toplevel 2>/dev/null) || exit 1",
             "cd \"$r\"",
+            "own_repo || exit 0",
             "echo \"root=$r\"",
             // los filtros (clean/process) del propio repo no se pueden anular de golpe, y status los ejecuta; los globales son del usuario
             "if git config --show-scope --name-only --get-regexp '^filter\\..*\\.(clean|process)$' 2>/dev/null | grep -qE '^(local|worktree)'; then",
